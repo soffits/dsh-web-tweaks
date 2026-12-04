@@ -10,7 +10,17 @@ function loadModule() {
 }
 
 const { id, module } = loadModule()
-const { listLimit, stateForHeight, parseState } = module
+const { listLimit, stateForHeight, parseState, listKeepsWheel, isRail, STYLE } = module
+
+function rule(selector) {
+  const start = STYLE.indexOf(`\n${selector} {`)
+  assert.notEqual(start, -1, `no rule for ${selector}`)
+  return STYLE.slice(start, STYLE.indexOf('}', start))
+}
+
+function element(className, parent = null, slot = false) {
+  return { className, parentElement: parent, tagName: 'DIV', hasAttribute: (name) => slot && name === 'data-slot' }
+}
 
 test('registers under its own id with no injected services', () => {
   assert.equal(id, 'dsh-sidebar-split')
@@ -47,6 +57,28 @@ test('dragging past the last row remembers "show every row"', () => {
 test('a drag is clamped to the room the workspaces leave', () => {
   const state = stateForHeight(560, { total: 600, natural: 900 })
   assert.equal(listLimit(state, { total: 600, natural: 900 }), 504)
+})
+
+test('in DSH\'s grid sidebar the split gives list, sash and workspaces their own rows, the workspaces the rest', () => {
+  assert.match(rule('[data-sidebar-split]'), /grid-template-rows: \S+ auto auto minmax\(0, 1fr\);/)
+  assert.match(rule('[data-sidebar-split] > nav'), /grid-row: 2;/)
+  assert.match(rule('[data-sidebar-split] > .dsh-sidebar-split-sash'), /grid-row: 3;\s+grid-column: 2;/)
+  const region = rule('[data-sidebar-split] > [data-sidebar-split-region]')
+  assert.match(region, /grid-row: 4;/)
+  assert.match(region, /container-type: size;/)
+})
+
+test('a wheel over a list the split cut short stays with the list', () => {
+  assert.equal(listKeepsWheel(true, { scrollHeight: 400, clientHeight: 200 }), true)
+  assert.equal(listKeepsWheel(true, { scrollHeight: 200, clientHeight: 200 }), false)
+  assert.equal(listKeepsWheel(false, { scrollHeight: 400, clientHeight: 200 }), false)
+})
+
+test('the icon rail is found on the sidebar root above the scroll viewport, not beyond the slot', () => {
+  const slot = element('', element('frame_collapsed'), true)
+  const viewport = (rootClass) => element('x_scrollArea', element('x_scrollRegion', element(rootClass, slot)))
+  assert.equal(isRail(viewport('x_root x_collapsed x_railIn')), true)
+  assert.equal(isRail(viewport('x_root x_quietBars')), false)
 })
 
 test('stored state is validated', () => {

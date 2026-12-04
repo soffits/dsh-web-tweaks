@@ -22,4 +22,4 @@ When the sidebar is collapsed to its icon rail, a short divider separates the pa
 
 DSH's sidebar doesn't have a slot around these two blocks, so the browser module finds them by structure: the `nav` panel list and the region right after it inside the sidebar. It adds one separator element, a few `data-sidebar-split*` attributes and a stylesheet, and takes all of them away again when the plugin is disabled.
 
-That means it depends on DSH's internal layout. It's tested with DSH 0.2.2. If a later DSH renames those blocks the plugin simply finds nothing and the sidebar stays stock; open an issue and I'll adapt it.
+That means it depends on DSH's internal layout. It's tested with DSH 0.2.2-rc.5. If a later DSH renames those blocks the plugin simply finds nothing and the sidebar stays stock; open an issue and I'll adapt it.

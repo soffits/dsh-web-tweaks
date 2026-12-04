@@ -686,7 +686,10 @@ feature("customCss", {
  *
  * The sidebar offers no slot around these two blocks, so the module finds
  * them by structure: the `nav` panel list and the region area that follows
- * it inside the sidebar root. It only adds a sash element, data attributes
+ * it inside the sidebar's scroll viewport, a grid that otherwise scrolls the
+ * list away above a full-height workspaces section. The split gives that grid
+ * fixed rows (list, sash, workspaces), so the viewport itself no longer
+ * scrolls and each pane does. It only adds a sash element, data attributes
  * and one stylesheet, and removes all of them when it unloads. If a DSH
  * update renames those blocks, nothing is found and the sidebar stays as
  * shipped.
@@ -719,14 +722,19 @@ feature("sidebarSplit", {
     const TAP_SLOP = 4
     /** Two taps closer than this toggle the list, in ms. */
     const DOUBLE_TAP_MS = 350
+    /** DSH's gap above the panel list: the first row of the sidebar's grid, kept when the split sets the rows. */
+    const TOP_GAP = '8px'
 
     const PANEL_LIST = 'nav[class*="_panelList"]'
     const REGION_CLASS = /(?:^|\s)[\w-]+_regionArea(?:\s|$)/
     const RAIL_CLASS = /(?:^|\s)[\w-]+_collapsed(?:\s|$)/
 
     const STYLE = `
+[${ROOT_ATTR}] {
+  grid-template-rows: ${TOP_GAP} auto auto minmax(0, 1fr);
+}
 [${ROOT_ATTR}] > nav {
-  flex: 0 1 auto;
+  grid-row: 2;
   min-height: 0;
   max-height: var(${LIST_VAR});
   margin-bottom: 0;
@@ -735,11 +743,18 @@ feature("sidebarSplit", {
   overscroll-behavior: contain;
 }
 [${ROOT_ATTR}][${HIDDEN_ATTR}] > nav { visibility: hidden; }
+[${ROOT_ATTR}] > .${SASH_CLASS} {
+  grid-row: 3;
+  grid-column: 2;
+}
+[${ROOT_ATTR}] > [${REGION_ATTR}] {
+  grid-row: 4;
+  container-type: size;
+}
 .${SASH_CLASS} {
   position: relative;
   flex: none;
   height: 8px;
-  margin-inline: calc(-1 * var(--dsh-sidebar-inline-padding, 8px));
   cursor: row-resize;
   touch-action: none;
   outline: none;
@@ -748,8 +763,8 @@ feature("sidebarSplit", {
 .${SASH_CLASS}::before {
   content: "";
   position: absolute;
-  left: calc(var(--dsh-sidebar-inline-padding, 8px) + var(--dsh-sidebar-paint-inset, 3px));
-  right: calc(var(--dsh-sidebar-inline-padding, 8px) + var(--dsh-sidebar-paint-inset, 3px));
+  left: var(--dsh-sidebar-paint-inset, 3px);
+  right: var(--dsh-sidebar-paint-inset, 3px);
   top: calc(50% - 0.5px);
   height: 1px;
   border-radius: 1px;
@@ -803,7 +818,6 @@ feature("sidebarSplit", {
 [${RAIL_ATTR}] > [${REGION_ATTR}] { flex: none; }
 [${RAIL_ATTR}] > .${SASH_CLASS} {
   height: 24px;
-  margin-inline: 0;
   cursor: default;
   pointer-events: none;
 }
@@ -848,6 +862,17 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       return { ratio: Math.min(height, room) / total, hidden: false }
     }
 
+    /**
+     * Whether a wheel over the panel list belongs to the list alone. DSH's sidebar sends wheels
+     * outside the workspaces to its own viewport and then the workspaces; a list the split cut
+     * short scrolls by itself, so its wheels must not reach that hand-off.
+     * @param {boolean} split - The sidebar is split (not the icon rail, not stock).
+     * @param {{ scrollHeight: number, clientHeight: number }} nav - The panel list.
+     */
+    function listKeepsWheel(split, nav) {
+      return split && nav.scrollHeight - nav.clientHeight > 1
+    }
+
     /** @param {string | null} text - Stored JSON. */
     function parseState(text) {
       try {
@@ -869,6 +894,23 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
         if (region !== undefined) found.push({ root, nav, region })
       }
       return found
+    }
+
+    /**
+     * The split's root and its ancestors inside the sidebar's slot occupant, where DSH puts the
+     * rail class (on the sidebar root, not on the scroll viewport).
+     * @param {Element} root - The element holding the panel list and the workspaces region.
+     * @returns {Element[]} From the root outwards, stopping before the slot wrapper.
+     */
+    function sidebarChain(root) {
+      const chain = []
+      for (let el = root; el !== null && !el.hasAttribute('data-slot') && el.tagName !== 'BODY'; el = el.parentElement) chain.push(el)
+      return chain
+    }
+
+    /** Whether the sidebar holding this root is collapsed to its icon rail. */
+    function isRail(root) {
+      return sidebarChain(root).some((el) => RAIL_CLASS.test(el.className))
     }
 
     /**
@@ -915,7 +957,7 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       }
 
       const show = (state) => {
-        if (RAIL_CLASS.test(root.className)) {
+        if (isRail(root)) {
           showRail()
           return
         }
@@ -1010,18 +1052,27 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       sash.addEventListener('lostpointercapture', finish)
       sash.addEventListener('keydown', onKeyDown)
 
+      const onListWheel = (event) => {
+        if (listKeepsWheel(root.hasAttribute(ROOT_ATTR), nav)) event.stopPropagation()
+      }
+
       const resize = new win.ResizeObserver(schedule)
       const mutations = new win.MutationObserver(schedule)
       let scrolled = null
-      const observe = () => {
+      const unlisten = () => {
         scrolled?.removeEventListener('scroll', schedule)
+        scrolled?.removeEventListener('wheel', onListWheel)
+      }
+      const observe = () => {
+        unlisten()
         scrolled = nav
         nav.addEventListener('scroll', schedule, { passive: true })
+        nav.addEventListener('wheel', onListWheel, { passive: true })
         resize.disconnect()
         mutations.disconnect()
         resize.observe(root)
         resize.observe(region)
-        mutations.observe(root, { attributes: true, attributeFilter: ['class'] })
+        for (const el of sidebarChain(root)) mutations.observe(el, { attributes: true, attributeFilter: ['class'] })
         mutations.observe(root, { childList: true })
         mutations.observe(nav, { childList: true, subtree: true })
       }
@@ -1057,7 +1108,7 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
           if (frame !== 0) win.cancelAnimationFrame(frame)
           resize.disconnect()
           mutations.disconnect()
-          scrolled?.removeEventListener('scroll', schedule)
+          unlisten()
           if (drag !== null) doc.documentElement.removeAttribute(DRAGGING_ATTR)
           detach()
           if (nav.id.startsWith('dsh-sidebar-split-list-')) nav.removeAttribute('id')
@@ -1163,6 +1214,9 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       listLimit,
       stateForHeight,
       parseState,
+      listKeepsWheel,
+      isRail,
+      STYLE,
     }
   },
 })
