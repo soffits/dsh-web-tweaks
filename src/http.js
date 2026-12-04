@@ -1,8 +1,3 @@
-/**
- * GET/HEAD /web-tweaks/features.json: which features are on, for the browser half (DSH hands a
- * plugin's browser half no row config). Answered only for the signed-in owner, never cached, so a
- * changed switch reaches an open page the next time it comes to the front.
- */
 export const PREFIX = '/web-tweaks'
 export const FEATURES_PATH = `${PREFIX}/features.json`
 
@@ -13,12 +8,6 @@ const HEADERS = Object.freeze({
 })
 const TEXT = { ...HEADERS, 'content-type': 'text/plain; charset=utf-8' }
 
-/**
- * @param {object} options
- * @param {{ admit: (request: { headers: object }) => object }} options.connection - DSH's connection service.
- * @param {() => Record<string, boolean>} options.features - The current switches.
- * @param {(refusal: { status: number, method: string, path: string }) => void} [options.refused]
- */
 export function createFeaturesHandler({ connection, features, refused }) {
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://web-tweaks.invalid')

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Context, Service } from '@deepseek-ai/cordis';
 import * as plugin from '../index.js';
 
-/** A stand-in for @deepseek-ai/dsh-agent-default-model: saveSelection writes the profile. */
 class DefaultModel extends Service {
 	constructor(ctx) {
 		super(ctx, 'agentDefaultModel');
@@ -19,7 +18,6 @@ class DefaultModel extends Service {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-/** Calls saveSelection the way the session controller does: from another plugin's context. */
 async function pick(ctx, selection) {
 	await new Promise((resolve, reject) => {
 		ctx.plugin({

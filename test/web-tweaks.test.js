@@ -34,7 +34,6 @@ test('every feature is on by default, and custom CSS keeps its own defaults', ()
   assert.equal(config.customCss.css, '')
 })
 
-/** A Host context that records child plugins and routes. */
 function hostContext() {
   const children = []
   const routes = []
@@ -48,7 +47,6 @@ function hostContext() {
   return { ctx, children, routes }
 }
 
-/** Calls a route handler and collects the answer. */
 function call(handler, { url, method = 'GET', owner = true }) {
   let status
   let body = ''
@@ -79,7 +77,6 @@ test('with every feature off the Host starts no child plugin', () => {
   assert.deepEqual(children, [])
 })
 
-/** Loads client.js with a page that answers the features route from `answers`, one per ask. */
 function page(answers) {
   const listeners = new Map()
   const timers = []

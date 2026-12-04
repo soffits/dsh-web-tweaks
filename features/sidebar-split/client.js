@@ -1,24 +1,3 @@
-/*
- * Browser half of dsh-sidebar-split. DSH's left sidebar stacks the global
- * panel list (Plugins, Cron tasks, every plugin's entry) above the
- * Workspaces browser, and the list never shrinks, so with many plugins the
- * workspaces get only what is left. This module turns the two into panes
- * split by a draggable sash, like VS Code's side bar: the list scrolls on its
- * own once it is shorter than its rows, the workspaces take the rest, and the
- * chosen split is kept per browser in localStorage.
- *
- * The sidebar offers no slot around these two blocks, so the module finds
- * them by structure: the `nav` panel list and the region area that follows
- * it inside the sidebar's scroll viewport, a grid that otherwise scrolls the
- * list away above a full-height workspaces section. The split gives that grid
- * fixed rows (list, sash, workspaces), so the viewport itself no longer
- * scrolls and each pane does. It only adds a sash element, data attributes
- * and one stylesheet, and removes all of them when it unloads. If a DSH
- * update renames those blocks, nothing is found and the sidebar stays as
- * shipped.
- *
- * Plain JavaScript in DSH's Client module format (no build step).
- */
 window.__ModuleLoader__.load({
   id: 'dsh-sidebar-split',
   factory() {
@@ -33,19 +12,12 @@ window.__ModuleLoader__.load({
     const REGION_ATTR = 'data-sidebar-split-region'
     const LIST_VAR = '--dsh-sidebar-split-list'
 
-    /** Share of the split area the panel list gets until the user picks one. */
     const DEFAULT_RATIO = 0.5
-    /** Height the workspaces pane always keeps, in px. */
     const MIN_REGION = 96
-    /** Dragging the list shorter than this hides it, in px. */
     const SNAP = 24
-    /** Arrow-key step, in px. */
     const KEY_STEP = 24
-    /** Pointer travel below which a press counts as a tap, in px. */
     const TAP_SLOP = 4
-    /** Two taps closer than this toggle the list, in ms. */
     const DOUBLE_TAP_MS = 350
-    /** DSH's gap above the panel list: the first row of the sidebar's grid, kept when the split sets the rows. */
     const TOP_GAP = '8px'
 
     const PANEL_LIST = 'nav[class*="_panelList"]'
@@ -158,12 +130,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
 }
 `
 
-    /**
-     * Height the panel list may take.
-     * @param {{ ratio: number | null, hidden: boolean }} state - The saved choice; a null ratio means the default.
-     * @param {{ total: number, natural: number }} size - Height shared by list and workspaces, and the list's full content height.
-     * @returns {number} The list's maximum height in px.
-     */
     function listLimit(state, { total, natural }) {
       if (state.hidden) return 0
       const room = Math.max(0, total - MIN_REGION)
@@ -171,12 +137,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       return Math.max(0, Math.round(Math.min(wanted, natural, room)))
     }
 
-    /**
-     * The state a drag or key press to a list height leads to.
-     * @param {number} height - Requested list height in px.
-     * @param {{ total: number, natural: number }} size - As for listLimit.
-     * @returns {{ ratio: number | null, hidden: boolean }} Hidden below SNAP; ratio 1 once every row fits, so the list keeps showing all of them.
-     */
     function stateForHeight(height, { total, natural }) {
       if (height < SNAP) return { ratio: null, hidden: true }
       const room = Math.max(0, total - MIN_REGION)
@@ -185,18 +145,10 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       return { ratio: Math.min(height, room) / total, hidden: false }
     }
 
-    /**
-     * Whether a wheel over the panel list belongs to the list alone. DSH's sidebar sends wheels
-     * outside the workspaces to its own viewport and then the workspaces; a list the split cut
-     * short scrolls by itself, so its wheels must not reach that hand-off.
-     * @param {boolean} split - The sidebar is split (not the icon rail, not stock).
-     * @param {{ scrollHeight: number, clientHeight: number }} nav - The panel list.
-     */
     function listKeepsWheel(split, nav) {
       return split && nav.scrollHeight - nav.clientHeight > 1
     }
 
-    /** @param {string | null} text - Stored JSON. */
     function parseState(text) {
       try {
         const value = JSON.parse(text ?? 'null')
@@ -207,7 +159,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       }
     }
 
-    /** Find every sidebar's panel list and the workspaces region that follows it. */
     function findSidebars(doc) {
       const found = []
       for (const nav of doc.querySelectorAll(PANEL_LIST)) {
@@ -219,27 +170,16 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       return found
     }
 
-    /**
-     * The split's root and its ancestors inside the sidebar's slot occupant, where DSH puts the
-     * rail class (on the sidebar root, not on the scroll viewport).
-     * @param {Element} root - The element holding the panel list and the workspaces region.
-     * @returns {Element[]} From the root outwards, stopping before the slot wrapper.
-     */
     function sidebarChain(root) {
       const chain = []
       for (let el = root; el !== null && !el.hasAttribute('data-slot') && el.tagName !== 'BODY'; el = el.parentElement) chain.push(el)
       return chain
     }
 
-    /** Whether the sidebar holding this root is collapsed to its icon rail. */
     function isRail(root) {
       return sidebarChain(root).some((el) => RAIL_CLASS.test(el.className))
     }
 
-    /**
-     * One sidebar's split: the sash, its pointer and keyboard handling, and
-     * the list height it writes onto the sidebar root.
-     */
     function createSplit(doc, parts, store) {
       let { root, nav, region } = parts
       const sash = doc.createElement('div')
@@ -265,7 +205,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
         if (!region.hasAttribute(REGION_ATTR)) region.setAttribute(REGION_ATTR, '')
       }
 
-      /** The icon rail: a fixed divider, panel icons scroll above it, workspace icons keep their height below. */
       const showRail = () => {
         if (root.hasAttribute(ROOT_ATTR)) {
           root.removeAttribute(ROOT_ATTR)
@@ -413,7 +352,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
 
       return {
         root,
-        /** Follow a re-rendered list or region inside the same root. */
         adopt(next) {
           if (next.nav === nav && next.region === region) return
           if (next.region !== region) region.removeAttribute(REGION_ATTR)
@@ -439,7 +377,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       }
     }
 
-    /** The saved split, shared by every sidebar in the page and by other tabs. */
     function createStore(win, onChange) {
       const storage = (() => {
         try {
@@ -454,7 +391,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
         try {
           storage?.setItem(STORAGE_KEY, JSON.stringify(state))
         } catch {
-          // Private mode or a full quota: the split still applies until reload.
         }
         onChange()
       }

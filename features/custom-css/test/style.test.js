@@ -21,18 +21,15 @@ test('defaults: the overflow fix on, no edge to edge, no report, no probe, no re
 
 test('the fix clips html and body so the document cannot scroll', () => {
   assert.match(OVERFLOW_FIX, /html\s*{[^}]*overflow:\s*hidden/)
-  // body clips its content and is the containing block of absolutely positioned elements, so they are clipped too
   assert.match(OVERFLOW_FIX, /body\s*{[^}]*position:\s*relative[^}]*overflow:\s*clip/s)
 })
 
 test('the fix keeps body in normal flow, never in a fixed layer', () => {
-  // iOS places fixed layers from its own viewport, which goes stale after a rotation: the app is drawn away from where taps land
   assert.doesNotMatch(OVERFLOW_FIX, /position:\s*fixed/)
   assert.doesNotMatch(OVERFLOW_FIX, /inset:/)
 })
 
 const SIDES = ['top', 'right', 'bottom', 'left']
-/** The declarations of the first rule for `selector`, as a property → value map. */
 function rule(css, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const block = new RegExp(`(?:^|})\\s*${escaped}\\s*{([^}]*)}`).exec(css.replace(/\/\*.*?\*\//gs, ''))?.[1]
@@ -78,7 +75,6 @@ test('edge to edge keeps body, and with it every fixed box, inside the shell ins
   const body = rule(EDGE_TO_EDGE, 'body')
   assert.equal(body.margin, SIDES.map(side => `var(--edge-shell-${side})`).join(' '))
   assert.equal(body.height, 'calc(100% - var(--edge-shell-top) - var(--edge-shell-bottom))')
-  // the transform makes body the containing block of position: fixed descendants, so they stay in and get clipped with the rest
   assert.equal(body.transform, 'translate(0)')
 })
 
@@ -86,7 +82,6 @@ test('edge to edge moves popups placed in window coordinates back by where body 
   const popup = rule(EDGE_TO_EDGE, 'body > [style*="top:"][style*="left:"]')
   assert.equal(popup['margin-top'], 'calc(-1 * var(--edge-shell-top))')
   assert.equal(popup['margin-left'], 'calc(-1 * var(--edge-shell-left))')
-  // not a translate: even at zero it changes how the popup is rasterised
   assert.equal(popup.translate, undefined)
 })
 

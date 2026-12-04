@@ -1,16 +1,3 @@
-/*
- * Browser half of dsh-custom-css: links the stylesheet the Host plugin serves
- * into the page head. A <link> is plain CSS, so it keeps working while the
- * connection to DSH is down or coming back. The plugin's settings reach this
- * module as custom properties in that stylesheet, and it acts on them: the
- * tags that ask a phone for the whole screen (`edgeToEdge`), readings of what
- * the browser reports sent to the Host (`report`) or drawn over the page
- * (`probe`), and the recovery experiment (`recover`). When the page comes back
- * to the front it asks the Host whether its stylesheet is still the current
- * one, so a changed setting needs no reload. A request to the Host that fails
- * is counted, and the next report that arrives says so.
- * Plain JavaScript in DSH's Client module format (no build step).
- */
 window.__ModuleLoader__.load({
   id: 'dsh-custom-css',
   factory: function self() {
@@ -19,60 +6,36 @@ window.__ModuleLoader__.load({
     const SETTING = '--dsh-custom-css-'
     const RELOADED_KEY = 'dsh-custom-css-reloaded'
     const UNSENT_KEY = 'dsh-custom-css-unsent'
-    /** The response header in which the Host names its current stylesheet. An `etag` would say the same, but proxies rewrite those. */
     const REVISION_HEADER = 'x-custom-css-revision'
     const SIDES = ['Top', 'Right', 'Bottom', 'Left']
     const DISPLAY_MODES = ['standalone', 'fullscreen', 'minimal-ui', 'browser']
-    /** How long a tap mark stays on the page, in ms. */
     const MARK_MS = 4000
-    /** A burst of events (a rotation fires several) is over after this much quiet, in ms. */
     const QUIET_MS = 400
-    /** iOS can finish laying a page out well after its last event: one more look this long after the quiet, in ms. */
     const LATE_MS = 2500
-    /** How long a recovery try gets before its result is read, in ms. */
     const TRY_MS = 700
-    /** Taps are reported for this long after a burst, in ms, and at most this many of them. */
     const TAP_MS = 30000
     const TAP_COUNT = 20
-    /** A page out of step with its Host half asks again when it is touched, at most this often, in ms. */
     const TOUCH_ASK_MS = 5000
-    /** Events after which the sizes may have changed, by what they are fired on. */
     const EVENTS = {
       window: ['resize', 'orientationchange', 'pageshow', 'pagehide', 'scroll'],
       document: ['visibilitychange'],
       viewport: ['resize', 'scroll'],
     }
 
-    /** FNV-1a over UTF-16 code units, as 8 hex digits; the Host names this module's text the same way. */
     function fnv1a(text) {
       let hash = 0x811c9dc5
       for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
       return (hash >>> 0).toString(16).padStart(8, '0')
     }
-    /** Which build of this module the page is running. */
     const BUILD = fnv1a(self.toString())
 
-    /**
-     * What a page declares to get the whole screen as an iOS home-screen app: the viewport reaching under
-     * the unsafe areas, and the status bar drawn over the page instead of above it. iOS reads the last two
-     * when the icon is added to the home screen, so they have to be in the document by then.
-     */
     const EDGE_META = [
       ['viewport', content => [...content.split(',').map(part => part.trim()).filter(part => part !== '' && !part.startsWith('viewport-fit')), 'viewport-fit=cover'].join(', ')],
       ['apple-mobile-web-app-capable', () => 'yes'],
       ['apple-mobile-web-app-status-bar-style', () => 'black-translucent'],
     ]
 
-    /**
-     * The tries of the `recover` setting, for an iOS home-screen app that kept the other orientation's inset
-     * after a rotation: the window has its new size, but the page is still laid out short by the old inset
-     * and scrolled to a negative offset, which leaves an empty band. The first four may make iOS lay the
-     * page out again; `cover` gives up on that and puts DSH's box over what is visible instead, for as
-     * long as the state lasts. None is known to work, which is what the reports are for.
-     * A try may return a function that undoes it.
-     */
     const RECOVERIES = {
-      /** Change the viewport tag and put it back, so the browser works its viewport out again. */
       meta(doc) {
         const meta = doc.querySelector('meta[name="viewport"]')
         if (meta === null) return
@@ -80,7 +43,6 @@ window.__ModuleLoader__.load({
         meta.content = content.includes('viewport-fit=cover') ? content.replace('viewport-fit=cover', 'viewport-fit=auto') : `${content}, viewport-fit=cover`
         doc.defaultView.setTimeout(() => { meta.content = content }, 50)
       },
-      /** Change the root's height and force a layout with it. */
       style(doc) {
         const root = doc.documentElement
         const height = root.style.height
@@ -88,16 +50,13 @@ window.__ModuleLoader__.load({
         void root.offsetHeight
         root.style.height = height
       },
-      /** Scroll the window and back. */
       scroll(doc) {
         doc.defaultView.scrollTo(0, 1)
         doc.defaultView.scrollTo(0, 0)
       },
-      /** Load the page again; DSH comes back where it was. */
       reload(doc) {
         doc.defaultView.location.reload()
       },
-      /** Give body the visual viewport's box in the document. Kept in place by the watch, which calls it again after every event. */
       cover(doc) {
         const { body, defaultView: { visualViewport: vv } } = doc
         const placed = { 'margin-top': `${vv.pageTop}px`, 'margin-left': `${vv.pageLeft}px`, width: `${vv.width}px`, height: `${vv.height}px` }
@@ -114,7 +73,6 @@ window.__ModuleLoader__.load({
     }
     const box = ([x, y, width, height]) => `${x},${y} ${width}×${height}`
 
-    /** Calls `handler` for every event in EVENTS. @returns {() => void} Stops it. */
     function listen(doc, handler) {
       const targets = { window: doc.defaultView, document: doc, viewport: doc.defaultView.visualViewport }
       const each = (method) => {
@@ -124,7 +82,6 @@ window.__ModuleLoader__.load({
       return () => each('removeEventListener')
     }
 
-    /** The plugin's settings as the loaded stylesheet carries them. */
     function readSettings(doc) {
       const root = doc.defaultView.getComputedStyle(doc.documentElement)
       const value = (name) => root.getPropertyValue(SETTING + name).trim().replace(/^"|"$/g, '')
@@ -138,10 +95,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * Sets the edge-to-edge tags, changing a tag the page already has and adding one it lacks.
-     * @returns {() => void} Puts the head back as it was.
-     */
     function claimScreen(doc) {
       const undo = EDGE_META.map(([name, next]) => {
         const existing = doc.querySelector(`meta[name="${name}"]`)
@@ -159,20 +112,12 @@ window.__ModuleLoader__.load({
       return () => { for (const restore of undo) restore() }
     }
 
-    /**
-     * Counts the requests to the Host that failed (a report, the stylesheet, the question about its revision)
-     * and the features that would not start, with the time of the first and what the last one was, until a
-     * report gets through and takes the count along. Kept in `localStorage`, because what follows a failure
-     * is often a new page: a sign-in, a reload, the app started again. Storage can be refused (private
-     * browsing); then the count lasts as long as the page.
-     * @returns {{ note: (what: string, error: unknown, line?: object) => void, pending: () => object | null, sent: (count: number) => void, clear: () => void }}
-     */
     function createTally(win) {
       let held = null
-      try { held = JSON.parse(win.localStorage.getItem(UNSENT_KEY)) } catch { /* refused or unreadable: start empty */ }
+      try { held = JSON.parse(win.localStorage.getItem(UNSENT_KEY)) } catch { }
       const keep = (value) => {
         held = value
-        try { if (value === null) win.localStorage.removeItem(UNSENT_KEY); else win.localStorage.setItem(UNSENT_KEY, JSON.stringify(value)) } catch { /* nothing to keep it in */ }
+        try { if (value === null) win.localStorage.removeItem(UNSENT_KEY); else win.localStorage.setItem(UNSENT_KEY, JSON.stringify(value)) } catch { }
       }
       return {
         note(what, error, line) {
@@ -180,20 +125,11 @@ window.__ModuleLoader__.load({
           keep({ count: (held?.count ?? 0) + 1, since: held?.since ?? t, last: { t, what, error: String(error?.message ?? error), ...(line ? { line } : {}) } })
         },
         pending: () => held,
-        /** A report that carried the first `count` failures arrived; later ones stay. */
         sent(count) { keep(held !== null && held.count > count ? { ...held, count: held.count - count } : null) },
         clear() { keep(null) },
       }
     }
 
-    /**
-     * Reads what the browser reports about the page. The safe-area insets are measured on a padded element.
-     * `stale` is the state the recovery experiment looks for: the page is scrolled to a negative offset, or
-     * a home-screen app is laid out smaller than its window. (`screen` is no help: a folding phone can
-     * report its other display.) `popups` are DSH's script-placed popups that are open, with where their
-     * inline style puts them and where they are.
-     * @returns {{ read: () => object, stop: () => void }}
-     */
     function createReader(doc) {
       const win = doc.defaultView
       const meter = doc.createElement('div')
@@ -231,7 +167,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Counts animation frames while it runs. `rate()` is frames per second since it started or was last asked. */
     function frameMeter(win) {
       let frames = 0
       let since = 0
@@ -258,7 +193,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** What a tap hit, named the way a person would find it on screen. Without `text`, by its label only: reports carry no page content. */
     function describe(target, { text = true } = {}) {
       const el = target?.nodeType === 1 ? target : null
       const named = el?.closest('[aria-label]')
@@ -266,13 +200,6 @@ window.__ModuleLoader__.load({
       return `${el?.tagName.toLowerCase() ?? '?'}${label ? ` "${label}"` : ''}${el ? ` @${box(rect(named ?? el))}` : ''}`
     }
 
-    /**
-     * The probe panel: the readings and a mark where each tap lands, drawn in the document (not in a fixed
-     * layer), so a mark away from the finger shows that drawing and hit-testing disagree.
-     * Marks are placed from body's own box, wherever the page puts it, and with `inset`: the edge-to-edge
-     * rule moves children of body that carry an inline `top` and `left`, which is how it recognises DSH's popups.
-     * @returns {() => void} Removes everything it added.
-     */
     function startPanel(doc, reader) {
       const win = doc.defaultView
       const panel = doc.createElement('pre')
@@ -330,23 +257,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * Follows the page's size events. A burst (a rotation fires several) gives a reading at its first
-     * event, one when it has gone quiet (`settled`) and one later if anything still moved (`late`).
-     * With `report` on each reading is sent to the Host, and so is every tap for a while after a burst or
-     * while the page is stale (where the finger was, and what it hit). With `recover` set, a settled
-     * reading that is stale starts the tries, each sent before and after. A report the Host did not take
-     * (no answer, or not its answer) goes into the tally, and the next one that arrives carries the tally
-     * as `unsent`.
-     * @param {object} options
-     * @param {string} options.url - Where reports go.
-     * @param {object} options.settings
-     * @param {{ read: () => object }} options.reader
-     * @param {{ id: string, seq: number }} options.page - The document's name in its reports and the number of its last one; both outlive a change of settings.
-     * @param {ReturnType<typeof createTally>} options.tally
-     * @param {(revision: string) => void} options.onRevision - Told the Host's current revision with every answer.
-     * @returns {() => void} Stops it.
-     */
     function startWatch(doc, { url, settings, reader, page, tally, onRevision }) {
       const win = doc.defaultView
       const frames = frameMeter(win)
@@ -357,7 +267,6 @@ window.__ModuleLoader__.load({
         return timer
       }
       const cancel = (timer) => { win.clearTimeout(timer); timers.delete(timer) }
-      /** Window sizes at which a full round of tries cleared nothing; not tried again. */
       const gaveUp = new Set()
       let burst = null
       let settledAs = ''
@@ -365,14 +274,12 @@ window.__ModuleLoader__.load({
       let undoTry = null
       let tapsUntil = 0
       let tapsLeft = 0
-      /** Remembers a reload across it. Storage can be refused (private browsing); then a reload is simply never tried twice in a row from one page. */
       const memory = {
         get: () => { try { return win.sessionStorage.getItem(RELOADED_KEY) === '1' } catch { return false } },
-        set: (on) => { try { if (on) win.sessionStorage.setItem(RELOADED_KEY, '1'); else win.sessionStorage.removeItem(RELOADED_KEY) } catch { /* nothing to remember with */ } },
+        set: (on) => { try { if (on) win.sessionStorage.setItem(RELOADED_KEY, '1'); else win.sessionStorage.removeItem(RELOADED_KEY) } catch { } },
       }
       let reloaded = memory.get()
 
-      /** `keepalive` lets a line outlive its page, and browsers ration it, so only a page on its way out asks for it. */
       const send = (line) => {
         const unsent = tally.pending()
         win.fetch(url, { method: 'POST', keepalive: doc.visibilityState === 'hidden', headers: { 'content-type': 'application/json' }, body: JSON.stringify(unsent ? { ...line, unsent } : line) })
@@ -419,7 +326,6 @@ window.__ModuleLoader__.load({
         gaveUp.add(size)
         trying = false
       }
-      /** A try that stays in place follows the page while it is stale and goes when it no longer is. */
       const follow = (stale) => {
         if (undoTry === null || trying) return
         undoTry.undo()
@@ -478,7 +384,6 @@ window.__ModuleLoader__.load({
 
       const unlisten = listen(doc, onEvent)
       doc.addEventListener('pointerdown', onTap, { capture: true, passive: true })
-      // the document's first line is its load; a later start is new settings arriving
       onEvent({ type: reloaded ? 'after:reload' : page.seq === 0 ? 'load' : 'settings' })
       return () => {
         unlisten()
@@ -489,17 +394,11 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * Starts what the settings ask for.
-     * @param {{ page: { id: string, seq: number }, tally: ReturnType<typeof createTally>, onRevision: (revision: string) => void }} shared - What outlives a change of settings.
-     * @returns {() => void} Stops all of it.
-     */
     function startFeatures(doc, settings, shared) {
       const stops = []
       const stop = () => { for (const each of stops.splice(0).reverse()) each() }
       try {
         if (settings.edge) stops.push(claimScreen(doc))
-        // this Host half's stylesheet says nothing will be sent, so nothing is kept to send
         if (settings.build !== '' && !settings.report) shared.tally.clear()
         const watching = settings.report || settings.recover.length > 0
         if (settings.probe || watching) {
@@ -515,30 +414,18 @@ window.__ModuleLoader__.load({
       return stop
     }
 
-    /**
-     * Links the stylesheet and runs what its settings ask for. The features follow what the stylesheet in
-     * the page says, read when one finishes loading and again whenever the page is shown or touched, so
-     * they start even where a load event went missing. When the page comes to the front it asks the Host
-     * for the current revision; a newer stylesheet is loaded beside the old one and takes its place once it
-     * has arrived, so the page is never without one. A stylesheet that failed to load, or was still on its
-     * way when the page was put away (such a load may never end), is asked for again then too.
-     * @returns {() => void} Removes everything it added.
-     */
     function start(doc) {
-      // another copy of this module already runs here; an element of the page that only shares the id is not one
       if (doc.querySelector(`link#${LINK_ID}[rel="stylesheet"]`)) return () => {}
       const win = doc.defaultView
       const page = { id: Math.random().toString(36).slice(2, 10), seq: 0 }
       const href = `${new URL('custom-css/style.css', doc.baseURI).href}?p=${page.id}`
       const tally = createTally(win)
-      /** The stylesheet the page is meant to use, and whether it has shown that it is applied. */
       let current = null
       let loaded = false
       let arriving = null
       let stalled = false
       let asking = false
       let touchAsked = -Infinity
-      /** What the stylesheet in the page said when last read, and which settings the running features were started with. */
       let settings = readSettings(doc)
       let running = ''
       let stopFeatures = () => {}
@@ -546,10 +433,8 @@ window.__ModuleLoader__.load({
       const onRevision = (latest) => {
         if (latest && latest !== settings.revision && loaded && arriving === null) link(`${href}&r=${encodeURIComponent(latest)}`)
       }
-      /** Acts on what the stylesheet in the page says now, if that is not what is running. A start that failed is tried again the next time. */
       const sync = () => {
         settings = readSettings(doc)
-        // a stylesheet that names its build is applied, whether or not its load event came
         if (settings.build !== '') loaded = true
         const wanted = JSON.stringify(settings)
         if (wanted === running) return
@@ -592,7 +477,6 @@ window.__ModuleLoader__.load({
         }
         doc.head.appendChild(next)
       }
-      /** Takes a stylesheet that is still on its way out of the page; whatever it does later is not heard. */
       const drop = (node) => {
         node.onload = null
         node.onerror = null
@@ -612,7 +496,6 @@ window.__ModuleLoader__.load({
         }
         if (current === null) return void link(href)
         sync()
-        // a first stylesheet still on its way says what to do when it lands
         if (!loaded || asking || arriving !== null) return
         asking = true
         win.fetch(href, { method: 'HEAD', cache: 'no-store' })
@@ -630,7 +513,6 @@ window.__ModuleLoader__.load({
         if (doc.visibilityState === 'visible') ask()
         else if (arriving !== null || (current !== null && !loaded)) stalled = true
       }
-      /** A stylesheet from a Host half that is not this code's (an update still under way), or none at all: a touch asks again. */
       const onTouch = () => {
         sync()
         if (settings.build === BUILD || win.performance.now() - touchAsked < TOUCH_ASK_MS) return

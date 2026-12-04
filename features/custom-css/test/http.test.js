@@ -41,7 +41,6 @@ test('other paths and methods are refused', () => {
   assert.equal(respond(handler, { method: 'POST' }).status, 405)
 })
 
-/** A request with a body, the way Node hands one over. */
 async function post(handler, body, { url = REPORT_PATH } = {}) {
   const res = {
     writeHead(status, headers) { this.status = status; this.headers = headers; return this },

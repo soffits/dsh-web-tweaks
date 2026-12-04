@@ -1,11 +1,3 @@
-/**
- * Host half of @soffits/dsh-web-tweaks: one row, several small Web UI features, each with its own switch.
- *
- * Features with a Host part run as child plugins of this one (`customCss` serves its stylesheet,
- * `sessionModel` keeps model picks in their session). The browser half gets no row config from DSH,
- * so the Host answers which features are on at `/web-tweaks/features.json`, and client.js starts
- * only those (src/features.js, src/runtime.js).
- */
 import z from '@deepseek-ai/schemastery'
 import * as customCss from './features/custom-css/index.js'
 import * as sessionModel from './features/session-model/index.js'
@@ -28,10 +20,6 @@ export const Config = z.object({
   sessionModel: z.object({ enabled: enabled(FEATURES.sessionModel.description) }).default({}),
 })
 
-/**
- * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {ReturnType<typeof Config>} config
- */
 export function apply(ctx, config) {
   if (config.customCss.enabled) {
     const { enabled: _, ...settings } = config.customCss

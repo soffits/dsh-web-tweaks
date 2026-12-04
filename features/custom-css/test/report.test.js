@@ -16,7 +16,6 @@ test('the report log stays bounded: a full file becomes the old one and a new on
     const line = seq => ({ seq, pad: 'x'.repeat(60) })
     for (let seq = 1; seq <= 7; seq += 1) log.append(line(seq))
     const read = name => readFileSync(join(dir, name), 'utf8').trim().split('\n').map(text => JSON.parse(text).seq)
-    // two lines fit under the limit
     assert.deepEqual(read(OLD_REPORT_FILE), [5, 6], 'the file before the current one; older lines are gone')
     assert.deepEqual(read(REPORT_FILE), [7])
     assert.ok(statSync(join(dir, REPORT_FILE)).size <= 200)

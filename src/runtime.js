@@ -1,16 +1,3 @@
-/**
- * Browser runtime of @soffits/dsh-web-tweaks, inlined into client.js by scripts/build-client.js.
- *
- * DSH hands a plugin's browser half no row config, so the page asks the Host which features are on
- * (`web-tweaks/features.json`) and runs each one that is as a child plugin with its own `inject`.
- * It asks again whenever the page comes to the front, so a changed switch needs no reload; a
- * failed ask is retried with a growing delay (DSH restarting, the network away). A feature's module
- * is created only when it is first turned on.
- *
- * @param {object} ctx - this plugin's browser context.
- * @param {Map<string, (require: Function) => object>} factories - feature key to module factory.
- * @param {Function} require - the page's module require.
- */
 function runFeatures(ctx, factories, require) {
   const doc = typeof document === 'undefined' ? undefined : document
   const win = doc?.defaultView

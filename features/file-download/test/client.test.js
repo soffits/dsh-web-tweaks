@@ -2,11 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
 
-/**
- * Load the browser module the way the Web shell does: register a factory,
- * then materialize it with a module-table `require`.
- * @returns the module exports.
- */
 async function loadModule() {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const registrations = []
@@ -21,7 +16,6 @@ async function loadModule() {
   })
 }
 
-/** A fake `readBytes` over one buffer with a window cap, recording each request. */
 function fakeReadBytes(bytes, cap) {
   const calls = []
   const readBytes = async (sessionId, path, options) => {

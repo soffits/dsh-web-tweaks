@@ -1,8 +1,3 @@
-/**
- * Loads client.js the way DSH's module loader does, with a recording React
- * stand-in, and checks what the browser half registers and what it renders
- * for a subagent session, a normal session and a session with no selection.
- */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -10,7 +5,6 @@ import { fileURLToPath } from 'node:url'
 
 const source = await readFile(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
 
-/** createElement records the tree; function components are called, so a render shows what ends up on the page. */
 function element(type, props, ...children) {
   if (typeof type === 'function') return type({ ...props, children })
   return { type, props: props ?? {}, children: children.flat().filter(child => child !== null) }
@@ -73,7 +67,6 @@ const catalog = {
   }],
 }
 
-/** Render the registered slot entry for a session, as the slot host would. */
 function render(loaded, sessionId) {
   const { registered } = loaded
   const [entry] = registered

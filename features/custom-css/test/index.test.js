@@ -13,14 +13,11 @@ import { RECOVERIES } from '../src/style.js'
 const CLIENT = fileURLToPath(new URL('../client.js', import.meta.url))
 const VIEWPORT = 'width=device-width, initial-scale=1'
 const SETTING = '--dsh-custom-css-'
-/** The name the browser half gives itself; a stylesheet from the matching Host half carries it. */
 const BUILD = clientBuild(readFileSync(CLIENT, 'utf8'))
 
-/** Where a mounted plugin keeps its reports unless a test names a place. Never the default, which is the real DSH home. */
 const SCRATCH = mkdtempSync(join(tmpdir(), 'custom-css-'))
 after(() => rmSync(SCRATCH, { recursive: true }))
 
-/** Mounts the Host plugin on a stand-in context. @returns the registered routes, their disposers and what it logged. */
 function mount(config, options = { dir: SCRATCH }, admit = () => ({ peer: { principal: { kind: 'owner' } } })) {
   const routes = []
   const disposers = []
@@ -35,7 +32,6 @@ function mount(config, options = { dir: SCRATCH }, admit = () => ({ peer: { prin
   return { routes, disposers, warnings }
 }
 
-/** Sends one request through a mounted handler. */
 async function request(handler, { url, method = 'GET', body, headers = {} }) {
   const res = {
     writeHead(status, headers) { this.status = status; this.headers = headers; return this },
@@ -98,10 +94,6 @@ test('a refused request is written to the Host log: method, path and status, not
   assert.deepEqual(warnings, [`custom-css: refused POST ${REPORT_PATH} with 401`])
 })
 
-/**
- * A page just big enough for client.js: head, body, events, timers the test fires itself, and computed styles.
- * @param {Record<string, string>} settings - What the stylesheet sets, by name without the prefix.
- */
 function fakePage(settings = {}, { local = new Map() } = {}) {
   const head = [{ name: 'viewport', content: VIEWPORT }]
   const body = []
@@ -117,17 +109,12 @@ function fakePage(settings = {}, { local = new Map() } = {}) {
     if (left.length > 0) handlers.set(`${target}:${type}`, left)
     else handlers.delete(`${target}:${type}`)
   }
-  /** What is listening, by `target:type`; calling an entry calls every listener of it. */
   const listeners = {
     get: key => (handlers.has(key) ? event => { for (const fn of handlers.get(key)) fn(event) } : undefined),
     get size() { return handlers.size },
   }
   const web = map => ({ getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) })
   const element = (list) => ({ style: {}, textContent: '', remove() { const at = list().indexOf(this); if (at >= 0) list().splice(at, 1) } })
-  /**
-   * `applied`: the stylesheet's rules are in the page. `latest` is the revision the Host names. `post` and `head`
-   * make reports and the question about the revision fail: a status, or 'offline'.
-   */
   const state = { settings, now: 1234, applied: true, revision: 'r1', latest: 'r1', post: null, head: null, reloads: 0, layout: [867, 669], scrollY: 0 }
   const bodyStyle = new Map()
   const win = {
@@ -153,7 +140,6 @@ function fakePage(settings = {}, { local = new Map() } = {}) {
       const failing = method === 'HEAD' ? state.head : state.post
       if (failing === 'offline') throw new TypeError('Load failed')
       if (failing !== null) return { ok: false, status: failing }
-      // a proxy in between has rewritten the entity tag; the revision travels in a header of its own
       if (method === 'HEAD') return { ok: true, headers: { get: name => ({ etag: `W/"${state.latest}-gzip"`, [REVISION_HEADER]: state.latest })[name] ?? null } }
       sent.push(JSON.parse(text))
       return { ok: true, json: async () => ({ revision: state.latest, kept: true }) }
@@ -183,16 +169,12 @@ function fakePage(settings = {}, { local = new Map() } = {}) {
     doc, win, head, body, listeners, sent, requests, state, storage, local, bodyStyle, links,
     link: () => links().at(-1),
     metas: () => Object.fromEntries(head.filter(node => node.name).map(node => [node.name, node.content])),
-    /** The page goes to the back or comes to the front, as the browser tells it. */
     show(visible) {
       doc.visibilityState = visible ? 'visible' : 'hidden'
       listeners.get('document:visibilitychange')({ type: 'visibilitychange' })
     },
-    /** The browser shows the page: at the end of a load, or back from the page cache. */
     pageshow() { listeners.get('window:pageshow')({ type: 'pageshow' }) },
-    /** A finger on the page, on nothing in particular. */
     touch() { listeners.get('document:pointerdown')({ clientX: 1, clientY: 1, pageX: 1, pageY: 1, target: null }) },
-    /** Fires the timers that are waiting now, then lets what they started run. */
     async tick() {
       const due = [...timers.entries()]
       timers.clear()
@@ -202,7 +184,6 @@ function fakePage(settings = {}, { local = new Map() } = {}) {
   }
 }
 
-/** Lets answers that are already on their way arrive, without firing any timer. */
 async function flush() {
   for (let i = 0; i < 10; i += 1) await null
 }
@@ -296,7 +277,6 @@ test('a setting changed on the Host reaches an open page when it comes to the fr
   assert.deepEqual(page.metas(), { viewport: VIEWPORT }, 'a setting turned off is undone the same way')
 })
 
-
 test('a stylesheet that did not arrive is asked for again when the page comes to the front', async () => {
   const page = fakePage({ edge: '1' })
   await loadClient(page)
@@ -319,9 +299,7 @@ test('with probe on the panel shows the readings, marks taps, and leaves nothing
   assert.match(panel.textContent, /display standalone/)
   page.listeners.get('document:pointerdown')({ clientX: 100, clientY: 500, target: null })
   assert.match(panel.textContent, /tap 100,500/)
-  // 12px up and left of the tap, written as `inset` so the edge-to-edge popup rule (inline top and left) passes it by
   assert.ok(page.body.some(node => /inset:488px auto auto 88px/.test(node.style.cssText)))
-  // body moved (the shell kept off a status bar): the mark still lands under the finger
   page.doc.body.getBoundingClientRect = () => ({ x: 0, y: 82, width: 867, height: 587 })
   page.listeners.get('document:pointerdown')({ clientX: 100, clientY: 500, target: null })
   assert.ok(page.body.some(node => /inset:406px auto auto 88px/.test(node.style.cssText)))
@@ -370,7 +348,6 @@ test('with report on a page sends its readings: on load, at the start of a burst
   assert.deepEqual(page.sent.map(line => line.event), ['load', 'settled', 'orientationchange'], 'one line at the first event of a burst')
   await page.tick()
   assert.deepEqual(page.sent.at(-1).events, ['orientationchange', 'resize'])
-  // a second rotation before the late look of the first is a burst of its own
   page.listeners.get('window:resize')({ type: 'resize' })
   await page.tick()
   assert.deepEqual(page.sent.slice(-2).map(line => [line.event, line.events]), [['resize', undefined], ['settled', ['resize']]])
@@ -394,7 +371,6 @@ test('after a burst, taps are reported with where they landed and what is drawn 
   assert.deepEqual(tap, { client: [100, 418], page: [100, 336], target: 'button @80,480 40×40', inside: false, drawnThere: '?' })
 })
 
-/** The state iOS can leave behind: the window is right, the layout is short by the old inset and scrolled to minus it. */
 const stale = { layout: [867, 587], scrollY: -82 }
 
 test('recover tries each thing in order on a stale page, reporting before and after, and stops at what clears it', async () => {
@@ -466,11 +442,9 @@ test('every recovery the settings offer is one the browser half knows', async ()
 })
 
 const UNSENT = 'dsh-custom-css-unsent'
-/** A stylesheet from the Host half as it was before it named a build or a revision. */
 const olderHost = { build: '', revision: '', latest: null, settings: {} }
 
 test('a page linked to an older Host half\'s stylesheet catches up when it is shown or touched', async () => {
-  // an update swaps the browser half the moment its file changes, before the Host half restarts
   const page = fakePage()
   Object.assign(page.state, olderHost)
   await loadClient(page)
@@ -553,7 +527,6 @@ test('a first stylesheet still on its way is left alone while the page stays in 
   page.link().onload()
   assert.equal(page.sent[0].event, 'load')
 
-  // the same for a newer stylesheet on its way to replace the one in use
   page.state.latest = 'r2'
   page.pageshow()
   await flush()
@@ -585,7 +558,6 @@ test('a report the Host did not take is counted, and the next one that arrives s
   await flush()
   assert.deepEqual([JSON.parse(local.get(UNSENT)).count, JSON.parse(local.get(UNSENT)).last.error], [3, 'Load failed'])
 
-  // the person signs in again: the app loads anew and its first report gets through
   const next = fakePage({ report: '1' }, { local })
   await loadClient(next)
   next.link().onload()

@@ -9,19 +9,6 @@ window.__ModuleLoader__.load({
     const feature = (key, { factory }) => { factories.set(key, factory) }
 
 // ---- features/custom-css/client.js
-/*
- * Browser half of dsh-custom-css: links the stylesheet the Host plugin serves
- * into the page head. A <link> is plain CSS, so it keeps working while the
- * connection to DSH is down or coming back. The plugin's settings reach this
- * module as custom properties in that stylesheet, and it acts on them: the
- * tags that ask a phone for the whole screen (`edgeToEdge`), readings of what
- * the browser reports sent to the Host (`report`) or drawn over the page
- * (`probe`), and the recovery experiment (`recover`). When the page comes back
- * to the front it asks the Host whether its stylesheet is still the current
- * one, so a changed setting needs no reload. A request to the Host that fails
- * is counted, and the next report that arrives says so.
- * Plain JavaScript in DSH's Client module format (no build step).
- */
 feature("customCss", {
   id: 'dsh-custom-css',
   factory: function self() {
@@ -30,60 +17,36 @@ feature("customCss", {
     const SETTING = '--dsh-custom-css-'
     const RELOADED_KEY = 'dsh-custom-css-reloaded'
     const UNSENT_KEY = 'dsh-custom-css-unsent'
-    /** The response header in which the Host names its current stylesheet. An `etag` would say the same, but proxies rewrite those. */
     const REVISION_HEADER = 'x-custom-css-revision'
     const SIDES = ['Top', 'Right', 'Bottom', 'Left']
     const DISPLAY_MODES = ['standalone', 'fullscreen', 'minimal-ui', 'browser']
-    /** How long a tap mark stays on the page, in ms. */
     const MARK_MS = 4000
-    /** A burst of events (a rotation fires several) is over after this much quiet, in ms. */
     const QUIET_MS = 400
-    /** iOS can finish laying a page out well after its last event: one more look this long after the quiet, in ms. */
     const LATE_MS = 2500
-    /** How long a recovery try gets before its result is read, in ms. */
     const TRY_MS = 700
-    /** Taps are reported for this long after a burst, in ms, and at most this many of them. */
     const TAP_MS = 30000
     const TAP_COUNT = 20
-    /** A page out of step with its Host half asks again when it is touched, at most this often, in ms. */
     const TOUCH_ASK_MS = 5000
-    /** Events after which the sizes may have changed, by what they are fired on. */
     const EVENTS = {
       window: ['resize', 'orientationchange', 'pageshow', 'pagehide', 'scroll'],
       document: ['visibilitychange'],
       viewport: ['resize', 'scroll'],
     }
 
-    /** FNV-1a over UTF-16 code units, as 8 hex digits; the Host names this module's text the same way. */
     function fnv1a(text) {
       let hash = 0x811c9dc5
       for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
       return (hash >>> 0).toString(16).padStart(8, '0')
     }
-    /** Which build of this module the page is running. */
     const BUILD = fnv1a(self.toString())
 
-    /**
-     * What a page declares to get the whole screen as an iOS home-screen app: the viewport reaching under
-     * the unsafe areas, and the status bar drawn over the page instead of above it. iOS reads the last two
-     * when the icon is added to the home screen, so they have to be in the document by then.
-     */
     const EDGE_META = [
       ['viewport', content => [...content.split(',').map(part => part.trim()).filter(part => part !== '' && !part.startsWith('viewport-fit')), 'viewport-fit=cover'].join(', ')],
       ['apple-mobile-web-app-capable', () => 'yes'],
       ['apple-mobile-web-app-status-bar-style', () => 'black-translucent'],
     ]
 
-    /**
-     * The tries of the `recover` setting, for an iOS home-screen app that kept the other orientation's inset
-     * after a rotation: the window has its new size, but the page is still laid out short by the old inset
-     * and scrolled to a negative offset, which leaves an empty band. The first four may make iOS lay the
-     * page out again; `cover` gives up on that and puts DSH's box over what is visible instead, for as
-     * long as the state lasts. None is known to work, which is what the reports are for.
-     * A try may return a function that undoes it.
-     */
     const RECOVERIES = {
-      /** Change the viewport tag and put it back, so the browser works its viewport out again. */
       meta(doc) {
         const meta = doc.querySelector('meta[name="viewport"]')
         if (meta === null) return
@@ -91,7 +54,6 @@ feature("customCss", {
         meta.content = content.includes('viewport-fit=cover') ? content.replace('viewport-fit=cover', 'viewport-fit=auto') : `${content}, viewport-fit=cover`
         doc.defaultView.setTimeout(() => { meta.content = content }, 50)
       },
-      /** Change the root's height and force a layout with it. */
       style(doc) {
         const root = doc.documentElement
         const height = root.style.height
@@ -99,16 +61,13 @@ feature("customCss", {
         void root.offsetHeight
         root.style.height = height
       },
-      /** Scroll the window and back. */
       scroll(doc) {
         doc.defaultView.scrollTo(0, 1)
         doc.defaultView.scrollTo(0, 0)
       },
-      /** Load the page again; DSH comes back where it was. */
       reload(doc) {
         doc.defaultView.location.reload()
       },
-      /** Give body the visual viewport's box in the document. Kept in place by the watch, which calls it again after every event. */
       cover(doc) {
         const { body, defaultView: { visualViewport: vv } } = doc
         const placed = { 'margin-top': `${vv.pageTop}px`, 'margin-left': `${vv.pageLeft}px`, width: `${vv.width}px`, height: `${vv.height}px` }
@@ -125,7 +84,6 @@ feature("customCss", {
     }
     const box = ([x, y, width, height]) => `${x},${y} ${width}×${height}`
 
-    /** Calls `handler` for every event in EVENTS. @returns {() => void} Stops it. */
     function listen(doc, handler) {
       const targets = { window: doc.defaultView, document: doc, viewport: doc.defaultView.visualViewport }
       const each = (method) => {
@@ -135,7 +93,6 @@ feature("customCss", {
       return () => each('removeEventListener')
     }
 
-    /** The plugin's settings as the loaded stylesheet carries them. */
     function readSettings(doc) {
       const root = doc.defaultView.getComputedStyle(doc.documentElement)
       const value = (name) => root.getPropertyValue(SETTING + name).trim().replace(/^"|"$/g, '')
@@ -149,10 +106,6 @@ feature("customCss", {
       }
     }
 
-    /**
-     * Sets the edge-to-edge tags, changing a tag the page already has and adding one it lacks.
-     * @returns {() => void} Puts the head back as it was.
-     */
     function claimScreen(doc) {
       const undo = EDGE_META.map(([name, next]) => {
         const existing = doc.querySelector(`meta[name="${name}"]`)
@@ -170,20 +123,12 @@ feature("customCss", {
       return () => { for (const restore of undo) restore() }
     }
 
-    /**
-     * Counts the requests to the Host that failed (a report, the stylesheet, the question about its revision)
-     * and the features that would not start, with the time of the first and what the last one was, until a
-     * report gets through and takes the count along. Kept in `localStorage`, because what follows a failure
-     * is often a new page: a sign-in, a reload, the app started again. Storage can be refused (private
-     * browsing); then the count lasts as long as the page.
-     * @returns {{ note: (what: string, error: unknown, line?: object) => void, pending: () => object | null, sent: (count: number) => void, clear: () => void }}
-     */
     function createTally(win) {
       let held = null
-      try { held = JSON.parse(win.localStorage.getItem(UNSENT_KEY)) } catch { /* refused or unreadable: start empty */ }
+      try { held = JSON.parse(win.localStorage.getItem(UNSENT_KEY)) } catch { }
       const keep = (value) => {
         held = value
-        try { if (value === null) win.localStorage.removeItem(UNSENT_KEY); else win.localStorage.setItem(UNSENT_KEY, JSON.stringify(value)) } catch { /* nothing to keep it in */ }
+        try { if (value === null) win.localStorage.removeItem(UNSENT_KEY); else win.localStorage.setItem(UNSENT_KEY, JSON.stringify(value)) } catch { }
       }
       return {
         note(what, error, line) {
@@ -191,20 +136,11 @@ feature("customCss", {
           keep({ count: (held?.count ?? 0) + 1, since: held?.since ?? t, last: { t, what, error: String(error?.message ?? error), ...(line ? { line } : {}) } })
         },
         pending: () => held,
-        /** A report that carried the first `count` failures arrived; later ones stay. */
         sent(count) { keep(held !== null && held.count > count ? { ...held, count: held.count - count } : null) },
         clear() { keep(null) },
       }
     }
 
-    /**
-     * Reads what the browser reports about the page. The safe-area insets are measured on a padded element.
-     * `stale` is the state the recovery experiment looks for: the page is scrolled to a negative offset, or
-     * a home-screen app is laid out smaller than its window. (`screen` is no help: a folding phone can
-     * report its other display.) `popups` are DSH's script-placed popups that are open, with where their
-     * inline style puts them and where they are.
-     * @returns {{ read: () => object, stop: () => void }}
-     */
     function createReader(doc) {
       const win = doc.defaultView
       const meter = doc.createElement('div')
@@ -242,7 +178,6 @@ feature("customCss", {
       }
     }
 
-    /** Counts animation frames while it runs. `rate()` is frames per second since it started or was last asked. */
     function frameMeter(win) {
       let frames = 0
       let since = 0
@@ -269,7 +204,6 @@ feature("customCss", {
       }
     }
 
-    /** What a tap hit, named the way a person would find it on screen. Without `text`, by its label only: reports carry no page content. */
     function describe(target, { text = true } = {}) {
       const el = target?.nodeType === 1 ? target : null
       const named = el?.closest('[aria-label]')
@@ -277,13 +211,6 @@ feature("customCss", {
       return `${el?.tagName.toLowerCase() ?? '?'}${label ? ` "${label}"` : ''}${el ? ` @${box(rect(named ?? el))}` : ''}`
     }
 
-    /**
-     * The probe panel: the readings and a mark where each tap lands, drawn in the document (not in a fixed
-     * layer), so a mark away from the finger shows that drawing and hit-testing disagree.
-     * Marks are placed from body's own box, wherever the page puts it, and with `inset`: the edge-to-edge
-     * rule moves children of body that carry an inline `top` and `left`, which is how it recognises DSH's popups.
-     * @returns {() => void} Removes everything it added.
-     */
     function startPanel(doc, reader) {
       const win = doc.defaultView
       const panel = doc.createElement('pre')
@@ -341,23 +268,6 @@ feature("customCss", {
       }
     }
 
-    /**
-     * Follows the page's size events. A burst (a rotation fires several) gives a reading at its first
-     * event, one when it has gone quiet (`settled`) and one later if anything still moved (`late`).
-     * With `report` on each reading is sent to the Host, and so is every tap for a while after a burst or
-     * while the page is stale (where the finger was, and what it hit). With `recover` set, a settled
-     * reading that is stale starts the tries, each sent before and after. A report the Host did not take
-     * (no answer, or not its answer) goes into the tally, and the next one that arrives carries the tally
-     * as `unsent`.
-     * @param {object} options
-     * @param {string} options.url - Where reports go.
-     * @param {object} options.settings
-     * @param {{ read: () => object }} options.reader
-     * @param {{ id: string, seq: number }} options.page - The document's name in its reports and the number of its last one; both outlive a change of settings.
-     * @param {ReturnType<typeof createTally>} options.tally
-     * @param {(revision: string) => void} options.onRevision - Told the Host's current revision with every answer.
-     * @returns {() => void} Stops it.
-     */
     function startWatch(doc, { url, settings, reader, page, tally, onRevision }) {
       const win = doc.defaultView
       const frames = frameMeter(win)
@@ -368,7 +278,6 @@ feature("customCss", {
         return timer
       }
       const cancel = (timer) => { win.clearTimeout(timer); timers.delete(timer) }
-      /** Window sizes at which a full round of tries cleared nothing; not tried again. */
       const gaveUp = new Set()
       let burst = null
       let settledAs = ''
@@ -376,14 +285,12 @@ feature("customCss", {
       let undoTry = null
       let tapsUntil = 0
       let tapsLeft = 0
-      /** Remembers a reload across it. Storage can be refused (private browsing); then a reload is simply never tried twice in a row from one page. */
       const memory = {
         get: () => { try { return win.sessionStorage.getItem(RELOADED_KEY) === '1' } catch { return false } },
-        set: (on) => { try { if (on) win.sessionStorage.setItem(RELOADED_KEY, '1'); else win.sessionStorage.removeItem(RELOADED_KEY) } catch { /* nothing to remember with */ } },
+        set: (on) => { try { if (on) win.sessionStorage.setItem(RELOADED_KEY, '1'); else win.sessionStorage.removeItem(RELOADED_KEY) } catch { } },
       }
       let reloaded = memory.get()
 
-      /** `keepalive` lets a line outlive its page, and browsers ration it, so only a page on its way out asks for it. */
       const send = (line) => {
         const unsent = tally.pending()
         win.fetch(url, { method: 'POST', keepalive: doc.visibilityState === 'hidden', headers: { 'content-type': 'application/json' }, body: JSON.stringify(unsent ? { ...line, unsent } : line) })
@@ -430,7 +337,6 @@ feature("customCss", {
         gaveUp.add(size)
         trying = false
       }
-      /** A try that stays in place follows the page while it is stale and goes when it no longer is. */
       const follow = (stale) => {
         if (undoTry === null || trying) return
         undoTry.undo()
@@ -489,7 +395,6 @@ feature("customCss", {
 
       const unlisten = listen(doc, onEvent)
       doc.addEventListener('pointerdown', onTap, { capture: true, passive: true })
-      // the document's first line is its load; a later start is new settings arriving
       onEvent({ type: reloaded ? 'after:reload' : page.seq === 0 ? 'load' : 'settings' })
       return () => {
         unlisten()
@@ -500,17 +405,11 @@ feature("customCss", {
       }
     }
 
-    /**
-     * Starts what the settings ask for.
-     * @param {{ page: { id: string, seq: number }, tally: ReturnType<typeof createTally>, onRevision: (revision: string) => void }} shared - What outlives a change of settings.
-     * @returns {() => void} Stops all of it.
-     */
     function startFeatures(doc, settings, shared) {
       const stops = []
       const stop = () => { for (const each of stops.splice(0).reverse()) each() }
       try {
         if (settings.edge) stops.push(claimScreen(doc))
-        // this Host half's stylesheet says nothing will be sent, so nothing is kept to send
         if (settings.build !== '' && !settings.report) shared.tally.clear()
         const watching = settings.report || settings.recover.length > 0
         if (settings.probe || watching) {
@@ -526,30 +425,18 @@ feature("customCss", {
       return stop
     }
 
-    /**
-     * Links the stylesheet and runs what its settings ask for. The features follow what the stylesheet in
-     * the page says, read when one finishes loading and again whenever the page is shown or touched, so
-     * they start even where a load event went missing. When the page comes to the front it asks the Host
-     * for the current revision; a newer stylesheet is loaded beside the old one and takes its place once it
-     * has arrived, so the page is never without one. A stylesheet that failed to load, or was still on its
-     * way when the page was put away (such a load may never end), is asked for again then too.
-     * @returns {() => void} Removes everything it added.
-     */
     function start(doc) {
-      // another copy of this module already runs here; an element of the page that only shares the id is not one
       if (doc.querySelector(`link#${LINK_ID}[rel="stylesheet"]`)) return () => {}
       const win = doc.defaultView
       const page = { id: Math.random().toString(36).slice(2, 10), seq: 0 }
       const href = `${new URL('custom-css/style.css', doc.baseURI).href}?p=${page.id}`
       const tally = createTally(win)
-      /** The stylesheet the page is meant to use, and whether it has shown that it is applied. */
       let current = null
       let loaded = false
       let arriving = null
       let stalled = false
       let asking = false
       let touchAsked = -Infinity
-      /** What the stylesheet in the page said when last read, and which settings the running features were started with. */
       let settings = readSettings(doc)
       let running = ''
       let stopFeatures = () => {}
@@ -557,10 +444,8 @@ feature("customCss", {
       const onRevision = (latest) => {
         if (latest && latest !== settings.revision && loaded && arriving === null) link(`${href}&r=${encodeURIComponent(latest)}`)
       }
-      /** Acts on what the stylesheet in the page says now, if that is not what is running. A start that failed is tried again the next time. */
       const sync = () => {
         settings = readSettings(doc)
-        // a stylesheet that names its build is applied, whether or not its load event came
         if (settings.build !== '') loaded = true
         const wanted = JSON.stringify(settings)
         if (wanted === running) return
@@ -603,7 +488,6 @@ feature("customCss", {
         }
         doc.head.appendChild(next)
       }
-      /** Takes a stylesheet that is still on its way out of the page; whatever it does later is not heard. */
       const drop = (node) => {
         node.onload = null
         node.onerror = null
@@ -623,7 +507,6 @@ feature("customCss", {
         }
         if (current === null) return void link(href)
         sync()
-        // a first stylesheet still on its way says what to do when it lands
         if (!loaded || asking || arriving !== null) return
         asking = true
         win.fetch(href, { method: 'HEAD', cache: 'no-store' })
@@ -641,7 +524,6 @@ feature("customCss", {
         if (doc.visibilityState === 'visible') ask()
         else if (arriving !== null || (current !== null && !loaded)) stalled = true
       }
-      /** A stylesheet from a Host half that is not this code's (an update still under way), or none at all: a touch asks again. */
       const onTouch = () => {
         sync()
         if (settings.build === BUILD || win.performance.now() - touchAsked < TOUCH_ASK_MS) return
@@ -675,27 +557,6 @@ feature("customCss", {
 })
 
 // ---- features/sidebar-split/client.js
-/*
- * Browser half of dsh-sidebar-split. DSH's left sidebar stacks the global
- * panel list (Plugins, Cron tasks, every plugin's entry) above the
- * Workspaces browser, and the list never shrinks, so with many plugins the
- * workspaces get only what is left. This module turns the two into panes
- * split by a draggable sash, like VS Code's side bar: the list scrolls on its
- * own once it is shorter than its rows, the workspaces take the rest, and the
- * chosen split is kept per browser in localStorage.
- *
- * The sidebar offers no slot around these two blocks, so the module finds
- * them by structure: the `nav` panel list and the region area that follows
- * it inside the sidebar's scroll viewport, a grid that otherwise scrolls the
- * list away above a full-height workspaces section. The split gives that grid
- * fixed rows (list, sash, workspaces), so the viewport itself no longer
- * scrolls and each pane does. It only adds a sash element, data attributes
- * and one stylesheet, and removes all of them when it unloads. If a DSH
- * update renames those blocks, nothing is found and the sidebar stays as
- * shipped.
- *
- * Plain JavaScript in DSH's Client module format (no build step).
- */
 feature("sidebarSplit", {
   id: 'dsh-sidebar-split',
   factory() {
@@ -710,19 +571,12 @@ feature("sidebarSplit", {
     const REGION_ATTR = 'data-sidebar-split-region'
     const LIST_VAR = '--dsh-sidebar-split-list'
 
-    /** Share of the split area the panel list gets until the user picks one. */
     const DEFAULT_RATIO = 0.5
-    /** Height the workspaces pane always keeps, in px. */
     const MIN_REGION = 96
-    /** Dragging the list shorter than this hides it, in px. */
     const SNAP = 24
-    /** Arrow-key step, in px. */
     const KEY_STEP = 24
-    /** Pointer travel below which a press counts as a tap, in px. */
     const TAP_SLOP = 4
-    /** Two taps closer than this toggle the list, in ms. */
     const DOUBLE_TAP_MS = 350
-    /** DSH's gap above the panel list: the first row of the sidebar's grid, kept when the split sets the rows. */
     const TOP_GAP = '8px'
 
     const PANEL_LIST = 'nav[class*="_panelList"]'
@@ -835,12 +689,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
 }
 `
 
-    /**
-     * Height the panel list may take.
-     * @param {{ ratio: number | null, hidden: boolean }} state - The saved choice; a null ratio means the default.
-     * @param {{ total: number, natural: number }} size - Height shared by list and workspaces, and the list's full content height.
-     * @returns {number} The list's maximum height in px.
-     */
     function listLimit(state, { total, natural }) {
       if (state.hidden) return 0
       const room = Math.max(0, total - MIN_REGION)
@@ -848,12 +696,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       return Math.max(0, Math.round(Math.min(wanted, natural, room)))
     }
 
-    /**
-     * The state a drag or key press to a list height leads to.
-     * @param {number} height - Requested list height in px.
-     * @param {{ total: number, natural: number }} size - As for listLimit.
-     * @returns {{ ratio: number | null, hidden: boolean }} Hidden below SNAP; ratio 1 once every row fits, so the list keeps showing all of them.
-     */
     function stateForHeight(height, { total, natural }) {
       if (height < SNAP) return { ratio: null, hidden: true }
       const room = Math.max(0, total - MIN_REGION)
@@ -862,18 +704,10 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       return { ratio: Math.min(height, room) / total, hidden: false }
     }
 
-    /**
-     * Whether a wheel over the panel list belongs to the list alone. DSH's sidebar sends wheels
-     * outside the workspaces to its own viewport and then the workspaces; a list the split cut
-     * short scrolls by itself, so its wheels must not reach that hand-off.
-     * @param {boolean} split - The sidebar is split (not the icon rail, not stock).
-     * @param {{ scrollHeight: number, clientHeight: number }} nav - The panel list.
-     */
     function listKeepsWheel(split, nav) {
       return split && nav.scrollHeight - nav.clientHeight > 1
     }
 
-    /** @param {string | null} text - Stored JSON. */
     function parseState(text) {
       try {
         const value = JSON.parse(text ?? 'null')
@@ -884,7 +718,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       }
     }
 
-    /** Find every sidebar's panel list and the workspaces region that follows it. */
     function findSidebars(doc) {
       const found = []
       for (const nav of doc.querySelectorAll(PANEL_LIST)) {
@@ -896,27 +729,16 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       return found
     }
 
-    /**
-     * The split's root and its ancestors inside the sidebar's slot occupant, where DSH puts the
-     * rail class (on the sidebar root, not on the scroll viewport).
-     * @param {Element} root - The element holding the panel list and the workspaces region.
-     * @returns {Element[]} From the root outwards, stopping before the slot wrapper.
-     */
     function sidebarChain(root) {
       const chain = []
       for (let el = root; el !== null && !el.hasAttribute('data-slot') && el.tagName !== 'BODY'; el = el.parentElement) chain.push(el)
       return chain
     }
 
-    /** Whether the sidebar holding this root is collapsed to its icon rail. */
     function isRail(root) {
       return sidebarChain(root).some((el) => RAIL_CLASS.test(el.className))
     }
 
-    /**
-     * One sidebar's split: the sash, its pointer and keyboard handling, and
-     * the list height it writes onto the sidebar root.
-     */
     function createSplit(doc, parts, store) {
       let { root, nav, region } = parts
       const sash = doc.createElement('div')
@@ -942,7 +764,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
         if (!region.hasAttribute(REGION_ATTR)) region.setAttribute(REGION_ATTR, '')
       }
 
-      /** The icon rail: a fixed divider, panel icons scroll above it, workspace icons keep their height below. */
       const showRail = () => {
         if (root.hasAttribute(ROOT_ATTR)) {
           root.removeAttribute(ROOT_ATTR)
@@ -1090,7 +911,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
 
       return {
         root,
-        /** Follow a re-rendered list or region inside the same root. */
         adopt(next) {
           if (next.nav === nav && next.region === region) return
           if (next.region !== region) region.removeAttribute(REGION_ATTR)
@@ -1116,7 +936,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
       }
     }
 
-    /** The saved split, shared by every sidebar in the page and by other tabs. */
     function createStore(win, onChange) {
       const storage = (() => {
         try {
@@ -1131,7 +950,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
         try {
           storage?.setItem(STORAGE_KEY, JSON.stringify(state))
         } catch {
-          // Private mode or a full quota: the split still applies until reload.
         }
         onChange()
       }
@@ -1222,21 +1040,6 @@ html[${DRAGGING_ATTR}], html[${DRAGGING_ATTR}] * {
 })
 
 // ---- features/file-download/client.js
-/*
- * Browser half of dsh-file-download. DSH 0.2.2 can download a Session file
- * only from its context menu, which opens on right-click or the keyboard, so
- * a phone has no way to reach it. This module adds a visible Download button
- * to the document preview: in its header, in the empty state of a file the
- * preview cannot show (a zip, an installer), and on the card of a delivered
- * (presented) file.
- *
- * The download itself is DSH's own `fileActions.save(source, 'download')`,
- * the same operation the context menu runs. The bytes come from the
- * authorized `workspaceFiles.readBytes` Remote in bounded windows, so a file
- * above the Host's complete-file cap still downloads.
- *
- * Plain JavaScript in DSH's Client module format (no build step).
- */
 feature("fileDownload", {
   id: 'dsh-file-download',
   factory: (require) => {
@@ -1249,7 +1052,6 @@ feature("fileDownload", {
 
     const NS = 'fileDownload'
     const STYLE_ID = 'dsh-file-download-style'
-    /** First window size: the Host's default per-window cap (`maxBytes`). */
     const WINDOW_BYTES = 2 * 1024 * 1024
 
     const en = {
@@ -1265,7 +1067,6 @@ feature("fileDownload", {
       failed: '无法下载文件，请重试',
     }
 
-    /** Media types for the suffixes people most often download; the rest go as bytes. */
     const MEDIA_TYPES = {
       pdf: 'application/pdf', zip: 'application/zip', json: 'application/json', txt: 'text/plain',
       md: 'text/markdown', csv: 'text/csv', html: 'text/html', png: 'image/png', jpg: 'image/jpeg',
@@ -1276,43 +1077,21 @@ feature("fileDownload", {
       ipa: 'application/octet-stream', apk: 'application/vnd.android.package-archive',
     }
 
-    /**
-     * The file name a path ends in, for POSIX and Windows paths alike.
-     * @param path - absolute path in the file's execution environment.
-     * @returns the last path segment.
-     */
     function basenameOf(path) {
       const trimmed = path.replace(/[\\/]+$/u, '')
       return trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1)
     }
 
-    /**
-     * Media type for a file name, or '' when unknown (the download keeps its name then).
-     * @param name - file name.
-     * @returns the MIME type or ''.
-     */
     function mediaTypeOf(name) {
       const dot = name.lastIndexOf('.')
       return dot <= 0 ? '' : MEDIA_TYPES[name.slice(dot + 1).toLowerCase()] ?? ''
     }
 
-    /**
-     * The original's authenticated URL (DSH's `/api/file` route), which names
-     * the source; the bytes themselves come from `read`.
-     * @param path - absolute file path.
-     * @returns an absolute URL beside the app.
-     */
     function fileUrl(path) {
       const base = typeof document === 'undefined' ? 'http://localhost/' : document.baseURI
       return new URL(`api/file?path=${encodeURIComponent(path)}`, base).href
     }
 
-    /**
-     * A signal that aborts when either input does.
-     * @param first - one signal.
-     * @param second - the other.
-     * @returns the combined signal.
-     */
     function eitherSignal(first, second) {
       const controller = new AbortController()
       for (const signal of [first, second]) {
@@ -1322,17 +1101,6 @@ feature("fileDownload", {
       return controller.signal
     }
 
-    /**
-     * Read a whole file through bounded `readBytes` windows. A Host with a
-     * tighter window cap answers `workspace-file/too-large` with its limit,
-     * and the walk continues at that size.
-     * @param readBytes - `remote.workspaceFiles.readBytes`.
-     * @param sessionId - Session whose filesystem authorizes the read.
-     * @param path - absolute file path.
-     * @param mediaType - type recorded on the Blob.
-     * @param signal - cancels the walk.
-     * @returns the file's bytes.
-     */
     async function readWhole(readBytes, sessionId, path, mediaType, signal) {
       const parts = []
       let offset = 0
@@ -1356,28 +1124,16 @@ feature("fileDownload", {
       return new Blob(parts, { type: mediaType })
     }
 
-    /**
-     * Session id a delivery card's action URL names (the card's slot passes only that URL).
-     * @param actionUrl - the card's `present.open` route with its query.
-     * @returns the Session id, or '' when the URL doesn't carry one.
-     */
     function sessionIdOf(actionUrl) {
       try { return new URL(actionUrl, 'http://localhost/').searchParams.get('sessionId') ?? '' } catch { return '' }
     }
 
-    /**
-     * The absolute path a delivery card stands for. The card's action slot is not
-     * given the file, but the card's own preview button carries it as its title.
-     * @param element - any element inside the card.
-     * @returns the path, or '' when the card has no path to read.
-     */
     function cardPathOf(element) {
       const title = element?.closest?.('[data-presented-file]')?.querySelector('button[title]')?.getAttribute('title')
       if (typeof title !== 'string') return ''
       return title.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(title) ? title : ''
     }
 
-    /** Header button sized like the preview's other 24px icon controls. */
     const CSS = `
 .dsh-fd-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
   padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
@@ -1401,11 +1157,6 @@ feature("fileDownload", {
       return () => { style.remove() }
     }
 
-    /**
-     * Shared gesture state of one control: one download at a time, cancelled on unmount.
-     * @param props - slot props with the injected `start`.
-     * @returns busy flag and the click handler.
-     */
     function useDownload(props) {
       const [busy, setBusy] = React.useState(false)
       const running = React.useRef(null)
@@ -1423,7 +1174,6 @@ feature("fileDownload", {
       return { busy, onClick }
     }
 
-    /** Icon button in the document header. */
     function HeaderDownload(props) {
       const { busy, onClick } = useDownload(props)
       if (typeof props.absolutePath !== 'string') return null
@@ -1435,7 +1185,6 @@ feature("fileDownload", {
         }, React.createElement(IconDownloadOutlineRegular, null)))
     }
 
-    /** Labelled button in the empty state of a file the preview cannot show. */
     function EmptyDownload(props) {
       const { busy, onClick } = useDownload(props)
       if (typeof props.absolutePath !== 'string') return null
@@ -1445,11 +1194,6 @@ feature("fileDownload", {
       }, busy ? props.t('downloading') : props.t('download'))
     }
 
-    /**
-     * Button on a delivered file's card. It reads the file's path from the card at
-     * click time and downloads it, whatever the file type.
-     * @param props - the card slot's props (`actionUrl`) and the injected `start`.
-     */
     function CardDownload(props) {
       const anchor = React.useRef(null)
       const [busy, setBusy] = React.useState(false)
@@ -1476,10 +1220,6 @@ feature("fileDownload", {
 
     const inject = ['slots', 'locale', 'fileActions', 'contextMenus', 'remote', 'remote.workspaceFiles']
 
-    /**
-     * Register the dictionaries and both Download controls for the plugin's lifetime.
-     * @param ctx - client root context.
-     */
     function apply(ctx) {
       ctx.effect(installStyle, 'file-download: style')
       ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'file-download: dictionaries')
@@ -1528,20 +1268,6 @@ feature("fileDownload", {
 })
 
 // ---- features/subagent-model/client.js
-/*
- * Browser half of dsh-subagent-model: a read-only model label in the composer
- * of subagent sessions.
- *
- * The shipped model picker owns the composer's one model seat and renders
- * nothing for subagent sessions, because their model cannot be switched. The
- * label goes into the neighbouring list slot, right before that seat, so the
- * shipped package stays untouched. The model and effort come from the same
- * per-session directory the picker reads (the session's recorded selection
- * resolved against the model catalog); the label never writes to it.
- *
- * Plain JavaScript in DSH's Client module format (no build step). React comes
- * from the page's module table. Styles use only the host theme tokens.
- */
 feature("subagentModel", {
   id: 'dsh-subagent-model',
   factory(require) {
@@ -1562,19 +1288,12 @@ feature("subagentModel", {
       ariaEffort: '模型：{model}，推理强度 {effort}',
     }
 
-    // Same box as the shipped model seat's trigger, minus the hover and the chevron.
     const CSS = `
 .dsm-label{box-sizing:border-box;display:flex;align-items:center;gap:4px;min-width:0;max-width:360px;height:28px;padding:0 8px;color:var(--dsw-alias-label-secondary);font-size:13px;font-weight:400;line-height:20px;cursor:default;user-select:none;-webkit-user-select:none}
 .dsm-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-effort{min-width:0;flex-shrink:1000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-caption)}
 `
 
-    /**
-     * The model and effort names a directory snapshot stands for, resolved
-     * the way the shipped seat does it (catalog name, effort level name,
-     * the model's default effort when none is recorded). A model the catalog
-     * does not list shows its id. Nothing until a selection is known.
-     */
     function describe(snapshot) {
       const current = snapshot?.current
       if (current === null || current === undefined) return undefined
@@ -1601,7 +1320,6 @@ feature("subagentModel", {
         shown.effort === undefined ? null : h('span', { className: 'dsm-effort' }, shown.effort))
     }
 
-    /** Only subagent sessions get a label; the shipped seat covers the rest. */
     function SubagentModel({ t, sessionId, sessions, modelDirectories }) {
       if (sessionId === undefined || sessions.subagentAddress(sessionId) === undefined) return null
       let directory
@@ -1645,19 +1363,6 @@ feature("subagentModel", {
 })
 
 // ---- src/runtime.js
-/**
- * Browser runtime of @soffits/dsh-web-tweaks, inlined into client.js by scripts/build-client.js.
- *
- * DSH hands a plugin's browser half no row config, so the page asks the Host which features are on
- * (`web-tweaks/features.json`) and runs each one that is as a child plugin with its own `inject`.
- * It asks again whenever the page comes to the front, so a changed switch needs no reload; a
- * failed ask is retried with a growing delay (DSH restarting, the network away). A feature's module
- * is created only when it is first turned on.
- *
- * @param {object} ctx - this plugin's browser context.
- * @param {Map<string, (require: Function) => object>} factories - feature key to module factory.
- * @param {Function} require - the page's module require.
- */
 function runFeatures(ctx, factories, require) {
   const doc = typeof document === 'undefined' ? undefined : document
   const win = doc?.defaultView
