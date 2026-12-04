@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Sidebar split: works again with DSH 0.2.2-rc.5, whose sidebar now scrolls the panel list and Workspaces as one column. The divider was out of sight and both lists moved together; now the divider is back, the panel list and Workspaces each scroll on their own (trackpad, mouse wheel, touch or their scrollbars), and the icon rail gets its divider again.
+
 ## 0.2.0
 
 - File download: the card of a file the agent delivers now has its own short Download button, for every file type. It was in the preview header only, so a phone needed an extra tap and, on some files, a preview that could not open. (Published as 0.1.1 first; re-released as a minor bump because it adds a feature. The code is the same.)
