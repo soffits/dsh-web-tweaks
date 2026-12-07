@@ -4,6 +4,12 @@
 
 - `body` is clipped in normal flow (`position: relative; overflow: clip`), never `position: fixed`: a fixed body moves the whole app into a layer iOS positions on its own, which drifts from where taps land after a rotation or resume; the relative clip stops document scrolling just as well (checked in WebKit and Chromium).
 
+## Sidebar handle fix
+
+- The handle's hit strip is trimmed with `clip-path: inset(0 0 0 2px)`, not by giving the Workspaces list 3px more right margin: it is the change proposed upstream (discussion 15041), so the plugin's rule and DSH's fix are the same and the setting is simply deleted when DSH ships it. Margins did not work as a rule from outside anyway: DSH's own margin on the list wins over a plain attribute selector, and a changed margin would also make every row 3px narrower.
+- The handle is found by `[class*="_handle"][data-side="sidebar"]`: the `data-side` attribute names the sidebar handle alone (the right-hand handles carry `left` and `right`), and the class part keeps the rule off anything else that might one day carry the attribute. If DSH renames either, the rule matches nothing and the handle is as stock.
+- On by default, like the overflow fix: the overlap is plain DSH behaviour that nobody wants, and a profile that lists its own custom CSS settings still gets it, since a missing setting takes its default.
+
 ## Edge to edge
 
 - Whether iOS lets a home-screen app draw under the status bar is not ours to decide: on the one phone measured, a fresh icon got the bottom edge (the home indicator's inset is reported) and nothing else, the window staying short by the status bar. No manifest member changes that on iOS (WebKit bugs 264220, 301994, 317153), so none is swapped in. The setting stays for the systems that grant it and for the bottom edge.

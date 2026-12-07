@@ -9,6 +9,11 @@ body {
 }
 `
 
+export const SIDEBAR_HANDLE_FIX = `[class*="_handle"][data-side="sidebar"] {
+  clip-path: inset(0 0 0 2px);
+}
+`
+
 const SIDES = ['top', 'right', 'bottom', 'left']
 const shell = (side) => `var(--edge-shell-${side})`
 
@@ -41,9 +46,10 @@ ${Object.entries(flags).filter(([, on]) => on).map(([name]) => `  --dsh-custom-c
 }
 
 export function composeStyle(config, identity = { build: '', revision: '' }) {
-  const { fixOverflow, edgeToEdge = false, css } = config
+  const { fixOverflow, fixSidebarHandle = false, edgeToEdge = false, css } = config
   const parts = [`/* dsh-custom-css: settings for the browser half */\n${clientSettings(config, identity)}`]
   if (fixOverflow) parts.push(`/* dsh-custom-css: overflow fix */\n${OVERFLOW_FIX}`)
+  if (fixSidebarHandle) parts.push(`/* dsh-custom-css: sidebar handle fix */\n${SIDEBAR_HANDLE_FIX}`)
   if (edgeToEdge) parts.push(`/* dsh-custom-css: edge to edge */\n${EDGE_TO_EDGE}`)
   if (css.trim() !== '') parts.push(`/* dsh-custom-css: your css */\n${css.trim()}\n`)
   return parts.join('\n')

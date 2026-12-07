@@ -19,6 +19,11 @@ export const FEATURES = Object.freeze({
     browser: true,
     description: 'Show which model and reasoning effort a subagent session runs, as a read-only label in its composer.',
   },
+  silentReply: {
+    folder: 'silent-reply',
+    browser: true,
+    description: 'Hide an assistant message whose whole text is [SILENT], the answer a scheduled job gives when it has nothing to say.',
+  },
   sessionModel: {
     folder: 'session-model',
     browser: false,

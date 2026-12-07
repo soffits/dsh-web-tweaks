@@ -17,6 +17,7 @@ export const Config = z.object({
   sidebarSplit: z.object({ enabled: enabled(FEATURES.sidebarSplit.description) }).default({}),
   fileDownload: z.object({ enabled: enabled(FEATURES.fileDownload.description) }).default({}),
   subagentModel: z.object({ enabled: enabled(FEATURES.subagentModel.description) }).default({}),
+  silentReply: z.object({ enabled: enabled(FEATURES.silentReply.description) }).default({}),
   sessionModel: z.object({ enabled: enabled(FEATURES.sessionModel.description) }).default({}),
 })
 

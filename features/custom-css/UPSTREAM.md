@@ -1,6 +1,6 @@
 # Suggested reports for DSH's Web UI
 
-Two suggested bug reports for deepseek-ai/deepseek-harness (issues are disabled there, so they are not filed). Seen on DSH 0.2.2-rc.1, Web UI. The plugin works around both; when DSH fixes one, the workaround goes and this file says so.
+Suggested bug reports for deepseek-ai/deepseek-harness. The first two were seen on DSH 0.2.2-rc.1 and are not filed (issues are disabled there); the third is filed as a discussion. The plugin works around all three; when DSH fixes one, the workaround goes and this file says so.
 
 # 1. The whole page can be scrolled (after a reconnect)
 
@@ -58,3 +58,21 @@ A page gets out of this by taking the whole screen (`viewport-fit=cover`, `apple
 - Place popups relative to their offset parent (subtract its client rectangle) and fit them to the safe area, or use CSS anchor positioning, which the macOS menu backing already does. Either makes them independent of what the containing block is.
 
 Until then the plugin keeps everything in one box on `body` and moves the script-placed popups back by the box's offset, recognising them as children of `body` with inline `top` and `left`. That selector is the fragile part: it holds as long as DSH keeps portalling its popups to `body` and placing them that way.
+
+# 3. The sidebar resize handle covers the right edge of the Workspaces scrollbar
+
+Filed as [discussion 15041](https://github.com/deepseek-ai/deepseek-harness/discussions/15041), seen on DSH 0.2.2-rc.5.
+
+## Problem
+
+The sidebar's drag handle is an 8px strip centred on the column border (`AppFrame.module.css`, `.handle`, `z-index: 11`). The Workspaces list is 6px wider than the column's content box on the right, so its scrollbar ends 2px short of the border and the handle lies over the bar's last 2px. A drag that starts on that part of the bar resizes the sidebar instead of scrolling the list. Measured at 1280px: scrollbar at x 273 to 278, handle at x 276 to 284, and a hit test at x 276 and 277 returns the handle.
+
+## Fix
+
+Trim the handle's grab strip on its left by the 2px it overlaps. No handle draws anything, so only the hit area changes, and the rows stay where they are:
+
+```css
+.handle[data-side='sidebar'] { clip-path: inset(0 0 0 2px); }
+```
+
+This is the change proposed in the discussion. The plugin ships the same rule under DSH's hashed class name (`[class*="_handle"][data-side="sidebar"]`) as the `fixSidebarHandle` setting, and drops it when DSH releases the fix.
