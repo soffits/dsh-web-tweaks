@@ -6,6 +6,7 @@ Custom CSS for the DeepSeek Harness (DSH) Web UI, as a small plugin with no depe
 
 - **Your own CSS.** Put a stylesheet in `customCss.css` of the `web-tweaks` row; it is applied to the whole page.
 - **Overflow fix, on by default.** DSH's page sets `html, body, #root` to `height: 100%` and clips nothing, so anything that sticks out past the window makes the whole document scrollable, and the app header scrolls away (seen after a disconnect and reconnect). The fix clips `html` and `body` to the window, keeping `body` in normal flow (a fixed `body` gets drawn away from where taps land on iPhones after a rotation). Details: [UPSTREAM.md](UPSTREAM.md).
+- **Sidebar handle fix, on by default.** DSH's sidebar resize handle lies over the right edge of the Workspaces scrollbar, so a drag that starts there resizes the sidebar instead of scrolling. The fix starts the handle's grab strip 2px further right, which leaves the scrollbar whole and moves nothing else. Details: [UPSTREAM.md](UPSTREAM.md).
 - **Edge to edge, off by default.** For DSH as a home-screen app on a phone: the page asks for the whole screen, reaching under the status bar and the home indicator, and DSH keeps inside the safe area by itself. How much of the screen iOS then hands over differs between versions. See [Edge to edge](#edge-to-edge).
 - **Reports, off by default.** For layout and tap problems on a device you cannot look at: each open page sends what its browser reports (window, viewport and screen sizes, safe-area insets, display mode) to your DSH, on load and whenever it changes, and a few taps after each change. Nothing is drawn. See [Reports](#reports).
 - **Viewport probe, off by default.** The same readings drawn over the page, with a ring where each tap lands, so one screenshot shows whether drawing and tapping agree.
@@ -15,6 +16,7 @@ Custom CSS for the DeepSeek Harness (DSH) Web UI, as a small plugin with no depe
 | Setting | Default | Description |
 | --- | --- | --- |
 | `fixOverflow` | `true` | Apply the built-in fix that keeps the whole page from scrolling. |
+| `fixSidebarHandle` | `true` | Apply the built-in fix that keeps the sidebar's resize handle off the Workspaces scrollbar. |
 | `edgeToEdge` | `false` | Take the whole screen on a phone and keep DSH inside the safe area. An installed home-screen app has to be added again. |
 | `report` | `false` | Have open pages send their readings to DSH, which keeps them in `custom-css/reports.jsonl` under the DSH home. |
 | `probe` | `false` | Draw the readings over the page. It shows on every device that has the page open; turn it off again when done. |

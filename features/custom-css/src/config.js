@@ -4,6 +4,8 @@ import { RECOVERIES } from './style.js'
 export const Config = z.object({
   fixOverflow: z.boolean().default(true)
     .description('Apply the built-in fix that keeps the whole page from scrolling (for example after a reconnect) by clipping html and body to the window.'),
+  fixSidebarHandle: z.boolean().default(true)
+    .description('Apply the built-in fix for the sidebar\'s resize handle covering the right edge of the Workspaces scrollbar: the handle\'s grab strip starts 2px further right, so the whole scrollbar can be dragged.'),
   edgeToEdge: z.boolean().default(false)
     .description('Take the whole screen on a phone: the page reaches under the status bar and the home indicator, and DSH keeps inside the safe area by itself. An app already on the home screen has to be added again to pick it up. See the README.'),
   report: z.boolean().default(false)

@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Config } from '../src/config.js'
-import { clientSettings, composeStyle, EDGE_TO_EDGE, OVERFLOW_FIX, RECOVERIES } from '../src/style.js'
+import { clientSettings, composeStyle, EDGE_TO_EDGE, OVERFLOW_FIX, RECOVERIES, SIDEBAR_HANDLE_FIX } from '../src/style.js'
 
-test('defaults: the overflow fix on, no edge to edge, no report, no probe, no recovery, no user css', () => {
+test('defaults: the overflow fix and the sidebar handle fix on, no edge to edge, no report, no probe, no recovery, no user css', () => {
   const config = Config({})
   assert.equal(config.fixOverflow, true)
+  assert.equal(config.fixSidebarHandle, true)
   assert.equal(config.edgeToEdge, false)
   assert.equal(config.report, false)
   assert.equal(config.probe, false)
@@ -13,6 +14,7 @@ test('defaults: the overflow fix on, no edge to edge, no report, no probe, no re
   assert.equal(config.css, '')
   const style = composeStyle(config)
   assert.ok(style.includes(OVERFLOW_FIX))
+  assert.ok(style.includes(SIDEBAR_HANDLE_FIX))
   assert.ok(!style.includes('edge'))
   assert.ok(!style.includes('--dsh-custom-css-probe'))
   assert.ok(!style.includes('--dsh-custom-css-report'))
@@ -27,6 +29,25 @@ test('the fix clips html and body so the document cannot scroll', () => {
 test('the fix keeps body in normal flow, never in a fixed layer', () => {
   assert.doesNotMatch(OVERFLOW_FIX, /position:\s*fixed/)
   assert.doesNotMatch(OVERFLOW_FIX, /inset:/)
+})
+
+test('the sidebar handle fix trims only the sidebar handle\'s grab strip, from its left edge', () => {
+  assert.deepEqual(rule(SIDEBAR_HANDLE_FIX, '[class*="_handle"][data-side="sidebar"]'), { 'clip-path': 'inset(0 0 0 2px)' })
+})
+
+test('a profile that predates the setting gets the sidebar handle fix, and the setting turns it off', () => {
+  const kept = Config({ fixOverflow: true, css: 'a { top: 0 }' })
+  assert.equal(kept.fixSidebarHandle, true)
+  assert.ok(composeStyle(kept).includes(SIDEBAR_HANDLE_FIX))
+  const off = composeStyle(Config({ fixSidebarHandle: false }))
+  assert.ok(!off.includes('data-side'))
+  assert.ok(off.includes(OVERFLOW_FIX))
+})
+
+test('the sidebar handle fix comes after the overflow fix and before the user css', () => {
+  const style = composeStyle({ fixOverflow: true, fixSidebarHandle: true, css: '[data-side="sidebar"] { clip-path: none }' })
+  assert.ok(style.indexOf(OVERFLOW_FIX) < style.indexOf(SIDEBAR_HANDLE_FIX))
+  assert.ok(style.indexOf(SIDEBAR_HANDLE_FIX) < style.indexOf('clip-path: none'))
 })
 
 const SIDES = ['top', 'right', 'bottom', 'left']

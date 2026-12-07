@@ -66,7 +66,7 @@ test('the Host starts the Host parts of the features that are on and tells the p
   assert.equal('enabled' in children[0].config, false)
   const { status, body } = call(routes[0].handler, { url: FEATURES_PATH })
   assert.equal(status, 200)
-  assert.deepEqual(JSON.parse(body), { customCss: true, sidebarSplit: false, fileDownload: true, subagentModel: true, sessionModel: false })
+  assert.deepEqual(JSON.parse(body), { customCss: true, sidebarSplit: false, fileDownload: true, subagentModel: true, silentReply: true, sessionModel: false })
   assert.equal(call(routes[0].handler, { url: FEATURES_PATH, owner: false }).status, 401)
   assert.equal(call(routes[0].handler, { url: '/web-tweaks/other' }).status, 404)
 })

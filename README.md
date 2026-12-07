@@ -4,10 +4,11 @@ Small fixes and additions for the [DeepSeek Harness](https://github.com/deepseek
 
 | Feature | Key | What it does |
 | --- | --- | --- |
-| [Custom CSS](features/custom-css/README.md) | `customCss` | Your own CSS for the whole Web UI, a fix that keeps the page from scrolling as a whole, and opt-in phone settings (edge to edge, device reports, a viewport probe). |
+| [Custom CSS](features/custom-css/README.md) | `customCss` | Your own CSS for the whole Web UI, a fix that keeps the page from scrolling as a whole, a fix for the sidebar's resize handle covering the Workspaces scrollbar, and opt-in phone settings (edge to edge, device reports, a viewport probe). |
 | [Sidebar split](features/sidebar-split/README.md) | `sidebarSplit` | The sidebar's panel list and the Workspaces become two panes with a draggable line between them; the split is kept per browser. |
 | [File download](features/file-download/README.md) | `fileDownload` | A Download button on delivered-file cards and in the document preview, so a phone can download Session files (DSH offers download only in a right-click menu). |
 | [Subagent model label](features/subagent-model/README.md) | `subagentModel` | A read-only label with the model and reasoning effort in a subagent session's composer. |
+| [Silent replies](features/silent-reply/README.md) | `silentReply` | An assistant message that is only `[SILENT]`, the answer a scheduled job gives when it has nothing to report, is hidden instead of shown as text. |
 | [Session-scoped model picks](features/session-model/README.md) | `sessionModel` | A model picked in a Web chat stays in that chat instead of becoming the default for every new session. |
 
 It adds no tools, so it can be turned on and off while sessions run.
@@ -36,6 +37,7 @@ In the profile patch, as an override of the `web-tweaks` row. An override replac
     sidebarSplit: { enabled: true }
     fileDownload: { enabled: true }
     subagentModel: { enabled: true }
+    silentReply: { enabled: true }
     sessionModel: { enabled: false }
 ```
 

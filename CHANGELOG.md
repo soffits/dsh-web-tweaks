@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Silent replies: a new feature (`silentReply`). A scheduled job that has nothing to report ends with the answer `[SILENT]`, and the Web UI showed that as a message; an assistant message that is only `[SILENT]` is now hidden.
+- Custom CSS: a new built-in fix (`fixSidebarHandle`, on by default). DSH's sidebar resize handle lay over the right edge of the Workspaces scrollbar, so a drag on that part of the bar resized the sidebar; the handle's grab strip now starts 2px further right.
+
 ## 0.2.1
 
 - Sidebar split: works again with DSH 0.2.2-rc.5, whose sidebar now scrolls the panel list and Workspaces as one column. The divider was out of sight and both lists moved together; now the divider is back, the panel list and Workspaces each scroll on their own (trackpad, mouse wheel, touch or their scrollbars), and the icon rail gets its divider again.

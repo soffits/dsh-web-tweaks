@@ -2,7 +2,6 @@
 
 ## Sidebar split
 
-- Rare, upstream: DSH's sidebar width handle lies over the rightmost 3 px of the workspaces scrollbar (stock DSH too), so a scrollbar drag there resizes the sidebar instead; the bar's inner 2 px still drag. On macOS overlay scrollbars that can make the thumb hard to catch. Worth an upstream report rather than a workaround here.
 - Not verified: real Safari on macOS with a trackpad (tested in Playwright WebKit 2388 and Chromium on Linux with wheel events and mouse drags).
 
 ## Custom CSS
