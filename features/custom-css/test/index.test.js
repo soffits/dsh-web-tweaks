@@ -25,7 +25,7 @@ function mount(config, options = { dir: SCRATCH }, admit = () => ({ peer: { prin
   const ctx = {
     effect(fn) { disposers.push(fn()) },
     webServer: { register(route) { routes.push(route); return () => routes.splice(routes.indexOf(route), 1) } },
-    connection: { admit },
+    connection: { requestRejection() {}, admit },
     logger: { warn: text => warnings.push(text) },
   }
   apply(ctx, Config(config), options)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHandler, REPORT_PATH, REVISION_HEADER, STYLE_PATH } from '../src/http.js'
 import { REPORT_MAX_BYTES } from '../src/report.js'
 
-const owner = { admit: () => ({ peer: { principal: { kind: 'owner' } } }) }
+const owner = { requestRejection() {}, admit: () => ({ peer: { principal: { kind: 'owner' } } }) }
 
 function respond(handler, { url = STYLE_PATH, method = 'GET', headers = {} } = {}) {
   const res = {
@@ -29,10 +29,24 @@ test('HEAD sends headers only', () => {
 })
 
 test('refused and non-owner requests get no css', () => {
-  const refused = respond(createHandler({ connection: { admit: () => ({ rejection: 401 }) }, style: () => 'x' }))
+  const refused = respond(createHandler({ connection: { requestRejection() {}, admit: () => ({ rejection: 401 }) }, style: () => 'x' }))
   assert.equal(refused.status, 401)
-  const api = respond(createHandler({ connection: { admit: () => ({ peer: { principal: { kind: 'api' } } }) }, style: () => 'x' }))
+  const api = respond(createHandler({ connection: { requestRejection() {}, admit: () => ({ peer: { principal: { kind: 'api' } } }) }, style: () => 'x' }))
   assert.equal(api.status, 403)
+})
+
+test('on DSH 0.3 the stylesheet goes to the owner Peer DSH hands over, without asking the connection', () => {
+  const connection = { admit() { throw new Error('admit needs connection.authentication') } }
+  const res = { writeHead(status) { this.status = status; return this }, end(body) { this.body = body; return this } }
+  createHandler({ connection, style: () => 'a{b:c}' })({ url: STYLE_PATH, method: 'GET', headers: {} }, res, { principal: { kind: 'owner' } })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.toString(), 'a{b:c}')
+  const other = { writeHead(status) { this.status = status; return this }, end() { return this } }
+  createHandler({ connection, style: () => 'x' })({ url: STYLE_PATH, method: 'GET', headers: {} }, other, { principal: { kind: 'share-viewer' } })
+  assert.equal(other.status, 403)
+  const none = { writeHead(status) { this.status = status; return this }, end() { return this } }
+  createHandler({ connection, style: () => 'x' })({ url: STYLE_PATH, method: 'GET', headers: {} }, none)
+  assert.equal(none.status, 401)
 })
 
 test('other paths and methods are refused', () => {
@@ -72,15 +86,15 @@ test('each stylesheet request that is answered is told, with the page that asked
     { method: 'GET', ua: undefined },
     { method: 'GET', ua: undefined },
   ], 'a name that is not one a page draws is left out')
-  respond(createHandler({ connection: { admit: () => ({ rejection: 401 }) }, style: () => 'x', served: request => served.push(request) }))
+  respond(createHandler({ connection: { requestRejection() {}, admit: () => ({ rejection: 401 }) }, style: () => 'x', served: request => served.push(request) }))
   assert.equal(served.length, 4, 'a refused request was not served')
 })
 
 test('every refused request is told: who may not, what is not there, what is not a report', async () => {
   const refused = []
   const told = { refused: refusal => refused.push(refusal) }
-  await post(createHandler({ connection: { admit: () => ({ rejection: 401 }) }, style: () => '', ...told }), '{"seq":1}', { url: `${REPORT_PATH}?secret=1` })
-  respond(createHandler({ connection: { admit: () => ({ peer: { principal: { kind: 'api' } } }) }, style: () => '', ...told }))
+  await post(createHandler({ connection: { requestRejection() {}, admit: () => ({ rejection: 401 }) }, style: () => '', ...told }), '{"seq":1}', { url: `${REPORT_PATH}?secret=1` })
+  respond(createHandler({ connection: { requestRejection() {}, admit: () => ({ peer: { principal: { kind: 'api' } } }) }, style: () => '', ...told }))
   const handler = createHandler({ connection: owner, style: () => '', ...told })
   respond(handler, { url: '/custom-css/other' })
   respond(handler, { method: 'POST' })
@@ -107,7 +121,7 @@ test('a report is taken from the signed-in owner only, and answered with the cur
   assert.deepEqual(JSON.parse(ok.body), { revision: 'r7', kept: true })
   assert.deepEqual(taken, [{ seq: 1, window: [867, 669] }])
 
-  for (const connection of [{ admit: () => ({ rejection: 401 }) }, { admit: () => ({ peer: { principal: { kind: 'share-viewer' } } }) }]) {
+  for (const connection of [{ requestRejection() {}, admit: () => ({ rejection: 401 }) }, { requestRejection() {}, admit: () => ({ peer: { principal: { kind: 'share-viewer' } } }) }]) {
     const refused = await post(createHandler({ connection, style: () => '', report: reading => taken.push(reading) }), '{"seq":2}')
     assert.ok(refused.status === 401 || refused.status === 403)
   }
