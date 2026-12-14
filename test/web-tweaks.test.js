@@ -41,7 +41,7 @@ function hostContext() {
     plugin: (plugin, config) => { children.push({ name: plugin.name, config }) },
     effect: fn => fn(),
     webServer: { register: route => { routes.push(route); return () => {} } },
-    connection: { admit: req => (req.headers.owner ? { peer: { principal: { kind: 'owner' } } } : { rejection: 401 }) },
+    connection: { requestRejection() {}, admit: req => (req.headers.owner ? { peer: { principal: { kind: 'owner' } } } : { rejection: 401 }) },
     logger: { warn() {} },
   }
   return { ctx, children, routes }
@@ -69,6 +69,22 @@ test('the Host starts the Host parts of the features that are on and tells the p
   assert.deepEqual(JSON.parse(body), { customCss: true, sidebarSplit: false, fileDownload: true, subagentModel: true, silentReply: true, sessionModel: false })
   assert.equal(call(routes[0].handler, { url: FEATURES_PATH, owner: false }).status, 401)
   assert.equal(call(routes[0].handler, { url: '/web-tweaks/other' }).status, 404)
+})
+
+test('on DSH 0.3 the features route answers the owner Peer DSH hands over and nobody else', () => {
+  const { ctx, routes } = hostContext()
+  ctx.connection = { admit() { throw new Error('admit needs connection.authentication') } }
+  apply(ctx, Config({}))
+  const answer = (peer) => {
+    let status
+    const res = { writeHead(code) { status = code; return this }, end() {} }
+    routes[0].handler({ url: FEATURES_PATH, method: 'GET', headers: {} }, res, peer)
+    return status
+  }
+  assert.equal(routes[0].auth, undefined)
+  assert.equal(answer({ principal: { kind: 'owner' } }), 200)
+  assert.equal(answer({ principal: { kind: 'api' } }), 403)
+  assert.equal(answer(undefined), 401)
 })
 
 test('with every feature off the Host starts no child plugin', () => {

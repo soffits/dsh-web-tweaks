@@ -1,3 +1,4 @@
+import { admit } from '../../../src/http.js'
 import { REPORT_MAX_BYTES } from './report.js'
 
 export const PREFIX = '/custom-css'
@@ -49,13 +50,13 @@ export function createHandler({ connection, style, revision = () => '', report, 
       },
     },
   }
-  return (req, res) => {
+  return (req, res, peer) => {
     const url = new URL(req.url ?? '/', 'http://custom-css.invalid')
     const refuse = (status, headers, text) => {
       refused?.({ status, method: req.method, path: url.pathname })
       res.writeHead(status, headers).end(text)
     }
-    const admission = connection.admit(req)
+    const admission = admit(connection, req, peer)
     if ('rejection' in admission) return refuse(admission.rejection, TEXT, admission.rejection === 401 ? 'Sign in to DSH first.\n' : 'Forbidden.\n')
     if (admission.peer?.principal?.kind !== 'owner') return refuse(403, TEXT, 'Forbidden.\n')
     const route = routes[url.pathname]

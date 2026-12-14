@@ -9,3 +9,7 @@ Each feature's own decisions are in `features/<folder>/docs/decisions.md`; these
 - The browser half gets no row config from DSH, so the Host answers the switches at `/web-tweaks/features.json` and the page starts only those features, each as a child plugin with its own `inject`. It asks again when the page comes to the front, like custom CSS's stylesheet revision check, so a changed switch needs no reload and no open stream.
 - The features' browser modules stay in DSH's module format and are joined by a small build script instead of a bundler: each stays testable on its own, the joined file is plain and readable, and there is no dependency to keep up.
 - Feature ids, routes, storage keys and state folders are kept from the separate plugins, so settings people already have carry over.
+
+## DSH versions
+
+- One release runs on DSH 0.2.2 and 0.3: a route uses the Peer DSH 0.3 passes to the handler and asks `connection.admit` only where DSH still has `connection.requestRejection` (0.2), the one signal that tells the two connection APIs apart.
