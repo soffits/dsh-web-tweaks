@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Runs on DSH 0.3 as well as 0.2.2. DSH 0.3 checks the sign-in itself and hands each route the signed-in Peer; `connection.admit` no longer works there, so every web-tweaks and custom CSS request answered 400 and the custom CSS and phone layout fixes were not applied. The routes now take the Peer DSH passes and stay owner-only.
 - Silent replies: a new feature (`silentReply`). A scheduled job that has nothing to report ends with the answer `[SILENT]`, and the Web UI showed that as a message; an assistant message that is only `[SILENT]` is now hidden.
