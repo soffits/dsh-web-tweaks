@@ -1,0 +1,16 @@
+# Decisions
+
+## How it hooks in
+- A `documentPreviews` definition (`html`, `htm`, priority `extension`, loading `renderer`) plus a keyed body in `sidebar.right.tab.document`, the extension point DSH documents for renderers. In `renderer` mode the preview keeps the body mounted across reloads and only advances `content.revision`; in `bytes-complete` mode it drops the content first, which is what unmounts the built-in frame. No DSH code is copied or patched, and the built-in viewer stays selectable.
+- The definition is registered only while `configForms.developerTools.enabled` is true, the same preference the built-in viewer reads to choose between its scripted and its sanitized static preview, so turning interactive previews off still means no scripts.
+- Bytes come from `remote.workspaceFiles.readBytes`, the dependencies with `baseFile` set to the document, as the built-in viewer reads them; their addresses go to `setResources` so a changed stylesheet or script reloads the preview.
+
+## Swapping without a blank frame
+- Two stacked frames: the one on screen on top, the next one underneath with `pointer-events: none`. A hidden (`visibility: hidden`) frame was tried first: Chromium throttles rendering in hidden cross-origin frames, so its `requestAnimationFrame` stalled for about two seconds and every new version was superseded before it could show.
+- The new frame says `loaded` after its `load` event (or 1.5 s), the parent answers with the scroll position, the frame scrolls there and says `ready` two animation frames later, and only then does it go on top. The parent swaps anyway after 4 s, so a page that breaks the handshake (calling `document.open` again) still updates.
+- The scroll position is reported by the frame on screen and kept per preview tab in memory, so it also survives switching tabs; it is forgotten when the tab closes.
+- Messages are matched by `event.source` against our own frames; the contents are only scroll offsets and two signals, so a page posting look-alike messages can only move its own scroll position.
+
+## Not adopted
+- A data channel from the page to DSH (fetching a JSON next to the file): the sandboxed frame has an opaque origin, the DSH session cookie is `SameSite=Strict` and DSH refuses cross-site API requests, so the file's bytes are the only way data reaches the page.
+- Changing the built-in renderer: belongs upstream; this feature is the shape such a change would take.
