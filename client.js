@@ -1460,7 +1460,17 @@ feature("liveHtml", {
     const en = { title: 'HTML (live)', frame: 'HTML preview', loading: 'Loading…', failed: 'This HTML file could not be shown.' }
     const zh = { title: 'HTML（实时）', frame: 'HTML 预览', loading: '正在加载…', failed: '无法显示这个 HTML 文件。' }
 
-    const scrolls = new Map()
+    const MAX_HASH_LENGTH = 4096
+    const views = new Map()
+
+    function viewOf(data) {
+      const hash = typeof data.hash === 'string' && data.hash.length <= MAX_HASH_LENGTH && (data.hash === '' || data.hash.startsWith('#')) ? data.hash : ''
+      return { x: Number(data.x) || 0, y: Number(data.y) || 0, hash }
+    }
+
+    function viewFor(tabId) {
+      return views.get(tabId) ?? { x: 0, y: 0, hash: '' }
+    }
 
     function fileOf(address) {
       if (!address.startsWith(FILE_PREFIX)) throw new Error(`live-html: not a file address "${address}"`)
@@ -1564,14 +1574,18 @@ setTimeout(load,${READY_FALLBACK_MS});
 addEventListener('message',event=>{
   if(event.source!==parent||event.data?.source!==tag||event.data.type!=='restore'||shown)return;
   shown=true;
+  const hash=String(event.data.hash??'');
+  if(hash!==location.hash)location.replace(hash||'#');
   scrollTo(event.data.x,event.data.y);
   requestAnimationFrame(()=>requestAnimationFrame(()=>post({type:'ready'})));
 });
 let queued=false;
-addEventListener('scroll',()=>{
+const report=()=>{
   if(!shown||queued)return;queued=true;
-  requestAnimationFrame(()=>{queued=false;post({type:'scroll',x:scrollX,y:scrollY})});
-},{passive:true});
+  requestAnimationFrame(()=>{queued=false;post({type:'view',x:scrollX,y:scrollY,hash:location.hash})});
+};
+addEventListener('scroll',report,{passive:true});
+addEventListener('hashchange',report);
 })()</script>`
     }
 
@@ -1593,7 +1607,7 @@ addEventListener('scroll',()=>{
       const elements = React.useRef(new Map())
 
       React.useEffect(() => {
-        const forget = () => { scrolls.delete(tab.id) }
+        const forget = () => { views.delete(tab.id) }
         tab.signal.addEventListener('abort', forget, { once: true })
         return () => { tab.signal.removeEventListener('abort', forget) }
       }, [tab.id, tab.signal])
@@ -1625,7 +1639,8 @@ addEventListener('scroll',()=>{
           }
           contentRef.current.loaded(result.value.version)
           setFailed(false)
-          setFrames(current => [...current.filter(frame => frame.ready), { url, ready: false }])
+          const src = `${url}${viewFor(tab.id).hash}`
+          setFrames(current => [...current.filter(frame => frame.ready), { url, src, ready: false }])
           url = undefined
         })().catch((error) => {
           if (signal.aborted) return
@@ -1644,12 +1659,12 @@ addEventListener('scroll',()=>{
           if (event.data?.source !== MESSAGE) return
           const frame = frames.find(candidate => elements.current.get(candidate.url)?.contentWindow === event.source)
           if (frame === undefined) return
-          if (event.data.type === 'scroll' && frame === frames.findLast(candidate => candidate.ready)) {
-            scrolls.set(tab.id, { x: Number(event.data.x) || 0, y: Number(event.data.y) || 0 })
+          if (event.data.type === 'view' && frame === frames.findLast(candidate => candidate.ready)) {
+            views.set(tab.id, viewOf(event.data))
           } else if (event.data.type === 'loaded' && !frame.ready) {
-            event.source.postMessage({ source: MESSAGE, type: 'restore', ...(scrolls.get(tab.id) ?? { x: 0, y: 0 }) }, '*')
+            event.source.postMessage({ source: MESSAGE, type: 'restore', ...viewFor(tab.id) }, '*')
           } else if (event.data.type === 'ready' && !frame.ready) {
-            setFrames(current => current.includes(frame) ? [{ url: frame.url, ready: true }] : current)
+            setFrames(current => current.includes(frame) ? [{ ...frame, ready: true }] : current)
           }
         }
         window.addEventListener('message', onMessage)
@@ -1660,7 +1675,7 @@ addEventListener('scroll',()=>{
       React.useEffect(() => {
         if (pending === undefined) return undefined
         const timer = setTimeout(() => {
-          setFrames(current => current.includes(pending) ? [{ url: pending.url, ready: true }] : current)
+          setFrames(current => current.includes(pending) ? [{ ...pending, ready: true }] : current)
         }, SWAP_FALLBACK_MS)
         return () => { clearTimeout(timer) }
       }, [pending])
@@ -1682,7 +1697,7 @@ addEventListener('scroll',()=>{
         frames.map(frame => h('iframe', {
           key: frame.url,
           ref: (element) => { if (element === null) elements.current.delete(frame.url); else elements.current.set(frame.url, element) },
-          src: frame.url,
+          src: frame.src,
           name: frameName,
           sandbox: 'allow-scripts',
           title: t('frame'),
@@ -1735,6 +1750,7 @@ addEventListener('scroll',()=>{
     exports.relativeReference = relativeReference
     exports.frameDocument = frameDocument
     exports.registerWhile = registerWhile
+    exports.viewOf = viewOf
     exports.definition = definition
     return module.exports
   },
