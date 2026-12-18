@@ -1652,6 +1652,15 @@ addEventListener('message',event=>{
       const elements = React.useRef(new Map())
 
       React.useEffect(() => {
+        const away = () => {
+          const view = views.get(tab.id)
+          if (view?.pointer.inside) views.set(tab.id, { ...view, pointer: AWAY })
+        }
+        for (const type of ['pointerover', 'pointermove']) window.addEventListener(type, away, { capture: true, passive: true })
+        return () => { for (const type of ['pointerover', 'pointermove']) window.removeEventListener(type, away, { capture: true }) }
+      }, [tab.id])
+
+      React.useEffect(() => {
         const forget = () => { views.delete(tab.id) }
         tab.signal.addEventListener('abort', forget, { once: true })
         return () => { tab.signal.removeEventListener('abort', forget) }
