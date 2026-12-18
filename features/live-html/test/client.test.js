@@ -73,6 +73,22 @@ test('frameDocument carries the page as base64 so markup in it cannot end the bo
   assert.deepEqual(JSON.parse(Buffer.from(payload, 'base64').toString('utf8')), bundle)
 })
 
+test('viewOf keeps scroll offsets and a fragment, and drops anything else', async () => {
+  const { viewOf } = await loadModule()
+  assert.deepEqual(viewOf({ x: 3, y: '40', hash: '#tab=stx&open=a,b' }), { x: 3, y: 40, hash: '#tab=stx&open=a,b' })
+  assert.deepEqual(viewOf({ x: 'nope', hash: 'javascript:alert(1)' }), { x: 0, y: 0, hash: '' })
+  assert.deepEqual(viewOf({ hash: `#${'a'.repeat(5000)}` }), { x: 0, y: 0, hash: '' })
+  assert.deepEqual(viewOf({ hash: 7 }), { x: 0, y: 0, hash: '' })
+})
+
+test('the frame reports its fragment and takes the kept one back before it shows', async () => {
+  const { frameDocument } = await loadModule()
+  const document = frameDocument({ html: '<p>x</p>', assets: [] })
+  assert.match(document, /addEventListener\('hashchange',report\)/u)
+  assert.match(document, /hash:location\.hash/u)
+  assert.match(document, /if\(hash!==location\.hash\)location\.replace\(hash\|\|'#'\);\s*scrollTo/u)
+})
+
 test('registerWhile follows the preference both ways and cleans up', async () => {
   const { registerWhile } = await loadModule()
   const enabled = observable(false)
