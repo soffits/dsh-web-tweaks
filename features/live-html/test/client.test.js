@@ -86,7 +86,14 @@ test('the frame reports its fragment and takes the kept one back before it shows
   const document = frameDocument({ html: '<p>x</p>', assets: [] })
   assert.match(document, /addEventListener\('hashchange',report\)/u)
   assert.match(document, /hash:location\.hash/u)
-  assert.match(document, /if\(hash!==location\.hash\)location\.replace\(hash\|\|'#'\);\s*scrollTo/u)
+  assert.match(document, /if\(hash!==location\.hash\)location\.replace\(hash\|\|'#'\);[\s\S]*scrollTo/u)
+})
+
+test('a page without a background of its own gets the preview background, so a newly shown frame never lets the old one through', async () => {
+  const { frameDocument } = await loadModule()
+  const document = frameDocument({ html: '<p>x</p>', assets: [] })
+  assert.match(document, /event\.data\.background&&clear\(document\.documentElement\)&&clear\(document\.body\)/u)
+  assert.match(document, /document\.documentElement\.style\.backgroundColor=event\.data\.background/u)
 })
 
 test('registerWhile follows the preference both ways and cleans up', async () => {
@@ -104,4 +111,16 @@ test('registerWhile follows the preference both ways and cleans up', async () =>
   stop()
   assert.deepEqual(calls, ['register', 'dispose', 'register', 'dispose'])
   assert.equal(enabled.listeners.size, 0)
+})
+
+test('a swap keeps the previous frame underneath, retired, and drops older ones', async () => {
+  const { promote } = await loadModule()
+  const old = { url: 'a', ready: true, retired: true }
+  const shown = { url: 'b', ready: true }
+  const next = { url: 'c', ready: false }
+  assert.deepEqual(promote([old, shown, next], next), [{ url: 'b', ready: true, retired: true }, { url: 'c', ready: true }])
+  assert.deepEqual(promote([next], next), [{ url: 'c', ready: true }])
+  const gone = { url: 'd', ready: false }
+  const list = [shown]
+  assert.equal(promote(list, gone), list)
 })

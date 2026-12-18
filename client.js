@@ -1453,6 +1453,7 @@ feature("liveHtml", {
     const MESSAGE = 'dsh-live-html'
     const READY_FALLBACK_MS = 1500
     const SWAP_FALLBACK_MS = 4000
+    const RETIRE_MS = 1000
     const MAX_ASSET_BYTES = 4 * 1024 * 1024
     const MAX_TOTAL_BYTES = 32 * 1024 * 1024
     const MAX_ASSETS = 64
@@ -1576,6 +1577,8 @@ addEventListener('message',event=>{
   shown=true;
   const hash=String(event.data.hash??'');
   if(hash!==location.hash)location.replace(hash||'#');
+  const clear=element=>!element||/^(transparent|rgba\(.*,\s*0\))$/.test(getComputedStyle(element).backgroundColor);
+  if(event.data.background&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor=event.data.background;
   scrollTo(event.data.x,event.data.y);
   requestAnimationFrame(()=>requestAnimationFrame(()=>post({type:'ready'})));
 });
@@ -1589,11 +1592,18 @@ addEventListener('hashchange',report);
 })()</script>`
     }
 
-    function frameStyle(shown) {
+    function frameStyle(role) {
       return {
         position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', border: 'none',
-        background: 'var(--dsw-alias-bg-base)', zIndex: shown ? 1 : 0, pointerEvents: shown ? 'auto' : 'none',
+        background: role === 'shown' ? 'transparent' : 'var(--dsw-alias-bg-base)',
+        zIndex: role === 'shown' ? 2 : role === 'retired' ? 1 : 0, pointerEvents: role === 'shown' ? 'auto' : 'none',
       }
+    }
+
+    function promote(current, frame) {
+      if (!current.includes(frame)) return current
+      const previous = current.findLast(candidate => candidate.ready && !candidate.retired)
+      return [...(previous ? [{ ...previous, retired: true }] : []), { ...frame, ready: true }]
     }
 
     function LiveHtmlBody({ content, resourceAddress, setResources, useTabInfo, read, t }) {
@@ -1659,12 +1669,13 @@ addEventListener('hashchange',report);
           if (event.data?.source !== MESSAGE) return
           const frame = frames.find(candidate => elements.current.get(candidate.url)?.contentWindow === event.source)
           if (frame === undefined) return
-          if (event.data.type === 'view' && frame === frames.findLast(candidate => candidate.ready)) {
+          if (event.data.type === 'view' && frame === frames.findLast(candidate => candidate.ready && !candidate.retired)) {
             views.set(tab.id, viewOf(event.data))
           } else if (event.data.type === 'loaded' && !frame.ready) {
-            event.source.postMessage({ source: MESSAGE, type: 'restore', ...viewFor(tab.id) }, '*')
+            const element = elements.current.get(frame.url)
+            event.source.postMessage({ source: MESSAGE, type: 'restore', ...viewFor(tab.id), background: getComputedStyle(element).backgroundColor }, '*')
           } else if (event.data.type === 'ready' && !frame.ready) {
-            setFrames(current => current.includes(frame) ? [{ ...frame, ready: true }] : current)
+            setFrames(current => promote(current, frame))
           }
         }
         window.addEventListener('message', onMessage)
@@ -1675,10 +1686,17 @@ addEventListener('hashchange',report);
       React.useEffect(() => {
         if (pending === undefined) return undefined
         const timer = setTimeout(() => {
-          setFrames(current => current.includes(pending) ? [{ ...pending, ready: true }] : current)
+          setFrames(current => promote(current, pending))
         }, SWAP_FALLBACK_MS)
         return () => { clearTimeout(timer) }
       }, [pending])
+
+      const retired = frames.some(frame => frame.retired)
+      React.useEffect(() => {
+        if (!retired) return undefined
+        const timer = setTimeout(() => { setFrames(current => current.filter(frame => !frame.retired)) }, RETIRE_MS)
+        return () => { clearTimeout(timer) }
+      }, [retired])
 
       const live = React.useRef(new Set())
       React.useEffect(() => {
@@ -1692,7 +1710,7 @@ addEventListener('hashchange',report);
         return h('p', { style: { margin: 0, padding: 10, color: 'var(--dsw-alias-label-secondary)' }, role: failed ? 'alert' : undefined },
           failed ? t('failed') : t('loading'))
       }
-      const shown = frames.findLast(frame => frame.ready) ?? frames.at(-1)
+      const shown = frames.findLast(frame => frame.ready && !frame.retired) ?? frames.at(-1)
       return h('div', { style: { position: 'relative', width: '100%', height: '100%', minHeight: 240 }, 'data-live-html': '' },
         frames.map(frame => h('iframe', {
           key: frame.url,
@@ -1703,7 +1721,7 @@ addEventListener('hashchange',report);
           title: t('frame'),
           'aria-hidden': frame === shown ? undefined : true,
           tabIndex: frame === shown ? undefined : -1,
-          style: frameStyle(frame === shown),
+          style: frameStyle(frame === shown ? 'shown' : frame.retired ? 'retired' : 'pending'),
           'data-html-preview': '',
         })))
     }
@@ -1751,6 +1769,7 @@ addEventListener('hashchange',report);
     exports.frameDocument = frameDocument
     exports.registerWhile = registerWhile
     exports.viewOf = viewOf
+    exports.promote = promote
     exports.definition = definition
     return module.exports
   },
