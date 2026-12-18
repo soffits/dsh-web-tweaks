@@ -139,6 +139,8 @@ addEventListener('message',event=>{
   shown=true;
   const hash=String(event.data.hash??'');
   if(hash!==location.hash)location.replace(hash||'#');
+  const clear=element=>!element||/^(transparent|rgba\(.*,\s*0\))$/.test(getComputedStyle(element).backgroundColor);
+  if(event.data.background&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor=event.data.background;
   scrollTo(event.data.x,event.data.y);
   requestAnimationFrame(()=>requestAnimationFrame(()=>post({type:'ready'})));
 });
@@ -232,7 +234,8 @@ addEventListener('hashchange',report);
           if (event.data.type === 'view' && frame === frames.findLast(candidate => candidate.ready && !candidate.retired)) {
             views.set(tab.id, viewOf(event.data))
           } else if (event.data.type === 'loaded' && !frame.ready) {
-            event.source.postMessage({ source: MESSAGE, type: 'restore', ...viewFor(tab.id) }, '*')
+            const element = elements.current.get(frame.url)
+            event.source.postMessage({ source: MESSAGE, type: 'restore', ...viewFor(tab.id), background: getComputedStyle(element).backgroundColor }, '*')
           } else if (event.data.type === 'ready' && !frame.ready) {
             setFrames(current => promote(current, frame))
           }

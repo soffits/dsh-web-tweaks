@@ -86,7 +86,14 @@ test('the frame reports its fragment and takes the kept one back before it shows
   const document = frameDocument({ html: '<p>x</p>', assets: [] })
   assert.match(document, /addEventListener\('hashchange',report\)/u)
   assert.match(document, /hash:location\.hash/u)
-  assert.match(document, /if\(hash!==location\.hash\)location\.replace\(hash\|\|'#'\);\s*scrollTo/u)
+  assert.match(document, /if\(hash!==location\.hash\)location\.replace\(hash\|\|'#'\);[\s\S]*scrollTo/u)
+})
+
+test('a page without a background of its own gets the preview background, so a newly shown frame never lets the old one through', async () => {
+  const { frameDocument } = await loadModule()
+  const document = frameDocument({ html: '<p>x</p>', assets: [] })
+  assert.match(document, /event\.data\.background&&clear\(document\.documentElement\)&&clear\(document\.body\)/u)
+  assert.match(document, /document\.documentElement\.style\.backgroundColor=event\.data\.background/u)
 })
 
 test('registerWhile follows the preference both ways and cleans up', async () => {
