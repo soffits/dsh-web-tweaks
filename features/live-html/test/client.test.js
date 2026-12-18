@@ -155,6 +155,13 @@ test('a new frame is revealed only once its scroll position has stuck, and holds
   assert.deepEqual(frame.posted.filter(message => message.type === 'view').map(message => message.y), [900])
 })
 
+test('a view without a pointer keeps the pointer known before', async () => {
+  const { viewOf } = await loadModule()
+  const inside = { x: 5, y: 6, kind: 'mouse', buttons: 0, inside: true }
+  assert.deepEqual(viewOf({ x: 1, y: 2, hash: '' }, inside).pointer, inside)
+  assert.equal(viewOf({ x: 1, y: 2, hash: '', pointer: { inside: false } }, inside).pointer.inside, false)
+})
+
 test('pointerOf keeps a pointer inside the page and treats anything else as away', async () => {
   const { pointerOf } = await loadModule()
   assert.deepEqual(pointerOf({ x: 10.5, y: 20, kind: 'mouse', buttons: 0, inside: true }), { x: 10.5, y: 20, kind: 'mouse', buttons: 0, inside: true })

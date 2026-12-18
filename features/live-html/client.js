@@ -39,9 +39,9 @@ window.__ModuleLoader__.load({
       return { x, y, kind, buttons: Number.isInteger(buttons) && buttons >= 0 && buttons < 64 ? buttons : 0, inside: true }
     }
 
-    function viewOf(data) {
+    function viewOf(data, previous = AWAY) {
       const hash = typeof data.hash === 'string' && data.hash.length <= MAX_HASH_LENGTH && (data.hash === '' || data.hash.startsWith('#')) ? data.hash : ''
-      return { x: Number(data.x) || 0, y: Number(data.y) || 0, hash, pointer: pointerOf(data.pointer) }
+      return { x: Number(data.x) || 0, y: Number(data.y) || 0, hash, pointer: data.pointer === undefined ? previous : pointerOf(data.pointer) }
     }
 
     function viewFor(tabId) {
@@ -143,7 +143,7 @@ if(bundle.assets.length){
 document.open();document.write(html);document.close();
 const tag=${JSON.stringify(MESSAGE)};
 const post=message=>parent.postMessage({source:tag,...message},'*');
-let loaded=false,shown=false,guard=false,target={x:0,y:0},queued=false,pointer={x:0,y:0,kind:'mouse',buttons:0,inside:false};
+let loaded=false,shown=false,guard=false,target={x:0,y:0},queued=false,pointer;
 const load=()=>{if(!loaded){loaded=true;post({type:'loaded'})}};
 if(document.readyState==='complete')load();else addEventListener('load',load,{once:true});
 setTimeout(load,${READY_FALLBACK_MS});
@@ -152,12 +152,12 @@ const reached=()=>Math.abs(scrollX-target.x)<=1&&Math.abs(scrollY-target.y)<=1;
 const hold=()=>{if(guard&&!reached())scrollTo(target.x,target.y)};
 const report=()=>{
   if(!shown||queued)return;queued=true;
-  requestAnimationFrame(()=>{queued=false;const at=guard?target:{x:scrollX,y:scrollY};post({type:'view',x:at.x,y:at.y,hash:location.hash,pointer})});
+  requestAnimationFrame(()=>{queued=false;const at=guard?target:{x:scrollX,y:scrollY};post({type:'view',x:at.x,y:at.y,hash:location.hash,...(pointer?{pointer}:{})})});
 };
-const track=event=>{pointer={x:event.clientX,y:event.clientY,kind:event.pointerType,buttons:event.buttons,inside:true};report()};
+const track=event=>{if(!event.isTrusted)return;pointer={x:event.clientX,y:event.clientY,kind:event.pointerType,buttons:event.buttons,inside:true};report()};
 for(const type of ['pointermove','pointerdown','pointerup'])addEventListener(type,track,{capture:true,passive:true});
-const away=()=>{if(pointer.inside){pointer={...pointer,inside:false};report()}};
-addEventListener('pointerout',event=>{if(!event.relatedTarget)away()},{capture:true,passive:true});
+const away=event=>{if(event.isTrusted&&pointer?.inside){pointer={...pointer,inside:false};report()}};
+addEventListener('pointerout',event=>{if(!event.relatedTarget)away(event)},{capture:true,passive:true});
 document.documentElement.addEventListener('pointerleave',away,{passive:true});
 const release=()=>{if(guard){guard=false;report()}};
 for(const type of ['wheel','touchstart','pointerdown','keydown'])addEventListener(type,release,{capture:true,passive:true});
@@ -276,7 +276,7 @@ addEventListener('message',event=>{
           const frame = frames.find(candidate => elements.current.get(candidate.url)?.contentWindow === event.source)
           if (frame === undefined) return
           if (event.data.type === 'view' && frame === frames.findLast(candidate => candidate.ready && !candidate.retired)) {
-            views.set(tab.id, viewOf(event.data))
+            views.set(tab.id, viewOf(event.data, viewFor(tab.id).pointer))
           } else if (event.data.type === 'loaded' && !frame.ready) {
             const element = elements.current.get(frame.url)
             event.source.postMessage({ source: MESSAGE, type: 'restore', ...viewFor(tab.id), background: getComputedStyle(element).backgroundColor }, '*')
