@@ -7,7 +7,7 @@ The [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) do
 This feature registers an HTML viewer, **HTML (live)**, that DSH picks before its own for `.html` and `.htm` files:
 
 - the new version loads in a second frame behind the one on screen, and replaces it only once it has loaded and painted, so the preview never goes blank;
-- the scroll position carries over to the new version, and back when you return to the tab;
+- the scroll position and the page's URL fragment (`#…`) carry over to the new version, and back when you return to the tab;
 - relative scripts and stylesheets next to the file are loaded as the built-in viewer loads them, and a change to one of them updates the preview too.
 
 The page runs in the same sandbox as in the built-in viewer (`allow-scripts`, its own opaque origin). The built-in viewer stays in the preview's viewer menu.
@@ -17,3 +17,5 @@ It is offered only while DSH's interactive HTML preview is on (the Developer too
 ## For page authors
 
 Nothing is needed: any HTML file the preview shows gets this. A page that counts down or shows a clock can tick in its own script between writes, so the file only has to change when its data does.
+
+A page with its own view state (an open tab, an expanded row) can keep it in the fragment: change it with `location.replace('#…')` and read `location.hash` at startup. Each new version starts with the fragment the last one had, the same way a browser keeps it when it reloads a file opened directly.

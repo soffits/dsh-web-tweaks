@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Live HTML preview: the page's URL fragment carries over to each new version, as the scroll position already did. A page can keep its own view state (an open tab, an expanded row) in `location.hash`, changed with `location.replace('#…')`, and find it again after the file is rewritten, as it would after reloading the file opened directly.
+
 ## 0.4.0
 
 - Live HTML preview: a new feature (`liveHtml`). DSH's document preview rebuilt an HTML file from scratch on every change, so a page a script rewrites every few seconds blinked and jumped back to the top each time. The new **HTML (live)** viewer, picked before the built-in one while interactive HTML previews are on, loads each new version behind the one on screen, swaps once it has painted and keeps the scroll position.
