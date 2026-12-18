@@ -1650,9 +1650,11 @@ addEventListener('message',event=>{
       const [frames, setFrames] = React.useState([])
       const [failed, setFailed] = React.useState(false)
       const elements = React.useRef(new Map())
+      const box = React.useRef(null)
 
       React.useEffect(() => {
-        const away = () => {
+        const away = (event) => {
+          if (box.current?.contains(event.target)) return
           const view = views.get(tab.id)
           if (view?.pointer.inside) views.set(tab.id, { ...view, pointer: AWAY })
         }
@@ -1755,7 +1757,7 @@ addEventListener('message',event=>{
           failed ? t('failed') : t('loading'))
       }
       const shown = frames.findLast(frame => frame.ready && !frame.retired) ?? frames.at(-1)
-      return h('div', { style: { position: 'relative', width: '100%', height: '100%', minHeight: 240 }, 'data-live-html': '' },
+      return h('div', { ref: box, style: { position: 'relative', width: '100%', height: '100%', minHeight: 240 }, 'data-live-html': '' },
         frames.map(frame => h('iframe', {
           key: frame.url,
           ref: (element) => { if (element === null) elements.current.delete(frame.url); else elements.current.set(frame.url, element) },
