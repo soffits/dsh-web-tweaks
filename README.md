@@ -9,6 +9,7 @@ Small fixes and additions for the [DeepSeek Harness](https://github.com/deepseek
 | [File download](features/file-download/README.md) | `fileDownload` | A Download button on delivered-file cards and in the document preview, so a phone can download Session files (DSH offers download only in a right-click menu). |
 | [Subagent model label](features/subagent-model/README.md) | `subagentModel` | A read-only label with the model and reasoning effort in a subagent session's composer. |
 | [Silent replies](features/silent-reply/README.md) | `silentReply` | An assistant message that is only `[SILENT]`, the answer a scheduled job gives when it has nothing to report, is hidden instead of shown as text. |
+| [Live HTML preview](features/live-html/README.md) | `liveHtml` | An HTML file that changes on disk updates in the document preview without blanking or jumping back to the top: the new version loads behind the current one and keeps the scroll position. |
 | [Session-scoped model picks](features/session-model/README.md) | `sessionModel` | A model picked in a Web chat stays in that chat instead of becoming the default for every new session. |
 
 It adds no tools, so it can be turned on and off while sessions run.
@@ -38,6 +39,7 @@ In the profile patch, as an override of the `web-tweaks` row. An override replac
     fileDownload: { enabled: true }
     subagentModel: { enabled: true }
     silentReply: { enabled: true }
+    liveHtml: { enabled: true }
     sessionModel: { enabled: false }
 ```
 

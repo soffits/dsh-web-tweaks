@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Live HTML preview: a new feature (`liveHtml`). DSH's document preview rebuilt an HTML file from scratch on every change, so a page a script rewrites every few seconds blinked and jumped back to the top each time. The new **HTML (live)** viewer, picked before the built-in one while interactive HTML previews are on, loads each new version behind the one on screen, swaps once it has painted and keeps the scroll position.
+
 ## 0.3.0
 
 - Runs on DSH 0.3 as well as 0.2.2. DSH 0.3 checks the sign-in itself and hands each route the signed-in Peer; `connection.admit` no longer works there, so every web-tweaks and custom CSS request answered 400 and the custom CSS and phone layout fixes were not applied. The routes now take the Peer DSH passes and stay owner-only.

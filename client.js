@@ -1575,10 +1575,10 @@ addEventListener('scroll',()=>{
 })()</script>`
     }
 
-    function frameStyle(hidden) {
+    function frameStyle(shown) {
       return {
         position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', border: 'none',
-        background: 'var(--dsw-alias-bg-base)', visibility: hidden ? 'hidden' : 'visible',
+        background: 'var(--dsw-alias-bg-base)', zIndex: shown ? 1 : 0, pointerEvents: shown ? 'auto' : 'none',
       }
     }
 
@@ -1688,7 +1688,7 @@ addEventListener('scroll',()=>{
           title: t('frame'),
           'aria-hidden': frame === shown ? undefined : true,
           tabIndex: frame === shown ? undefined : -1,
-          style: frameStyle(frame !== shown),
+          style: frameStyle(frame === shown),
           'data-html-preview': '',
         })))
     }
