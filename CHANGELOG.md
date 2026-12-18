@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Live HTML preview: scrolled down in a page whose height arrives a little after it loads (a script that renders the page, fonts, sections it opens), a new version could come to the front higher up than where you were and jump back later. A new version now comes to the front only once its scroll position has been reached, and holds it until you scroll or tap.
+
 ## 0.5.1
 
 - Live HTML preview: no blank panel when a new version comes to the front. A frame that waited behind the one on screen could take a moment to paint once raised, and the preview showed an empty panel for about 70 ms on a large change; the old version now stays underneath for a second and shows until the new one has painted. A page without a background of its own is painted with the preview's background, as the built-in viewer shows it, so the old version never shows through it.

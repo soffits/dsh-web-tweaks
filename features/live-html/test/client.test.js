@@ -96,6 +96,61 @@ test('a page without a background of its own gets the preview background, so a n
   assert.match(document, /document\.documentElement\.style\.backgroundColor=event\.data\.background/u)
 })
 
+function runFrame(frameDocument) {
+  const source = frameDocument({ html: '<p>x</p>', assets: [] }).match(/<script>([\s\S]*)<\/script>/u)[1]
+  const listeners = new Map()
+  const tasks = []
+  const posted = []
+  const view = { x: 0, y: 0, height: 0, viewport: 800 }
+  let observed
+  const win = {
+    atob: text => Buffer.from(text, 'base64').toString('binary'),
+    TextDecoder,
+    DOMParser: class {},
+    URL, Blob,
+    document: { open() {}, write() {}, close() {}, readyState: 'complete', documentElement: {}, body: {} },
+    location: { hash: '', replace(hash) { this.hash = hash === '#' ? '' : hash } },
+    parent: { postMessage: message => posted.push(message) },
+    addEventListener: (type, listener) => { listeners.set(type, [...(listeners.get(type) ?? []), listener]) },
+    requestAnimationFrame: step => tasks.push(step),
+    setTimeout: (step, ms) => { if (ms <= 50) tasks.push(step) },
+    performance: { now: () => 0 },
+    getComputedStyle: () => ({ backgroundColor: 'rgb(1, 2, 3)' }),
+    ResizeObserver: class { constructor(callback) { observed = callback } observe() {} },
+    scrollTo: (x, y) => {
+      const next = Math.max(0, Math.min(y, view.height - view.viewport))
+      if (next !== view.y) tasks.push(() => fire('scroll'))
+      view.y = next
+    },
+  }
+  Object.defineProperty(win, 'scrollX', { get: () => 0 })
+  Object.defineProperty(win, 'scrollY', { get: () => view.y })
+  const fire = (type, data) => { for (const listener of listeners.get(type) ?? []) listener({ source: win.parent, data }) }
+  const flush = () => { for (let round = 0; round < 20 && tasks.length > 0; round++) for (const step of tasks.splice(0)) step() }
+  new Function(...Object.keys(win), `with (arguments[arguments.length - 1]) {${source}}`)(...Object.values(win), win)
+  return { posted, view, fire, flush, grow: (height) => { view.height = height; observed() } }
+}
+
+test('a new frame is revealed only once its scroll position has stuck, and holds it until the reader acts', async () => {
+  const { frameDocument } = await loadModule()
+  const frame = runFrame(frameDocument)
+  assert.deepEqual(frame.posted.map(message => message.type), ['loaded'])
+  frame.fire('message', { source: 'dsh-live-html', type: 'restore', x: 0, y: 900, hash: '' })
+  frame.flush()
+  assert.equal(frame.posted.some(message => message.type === 'ready'), false)
+  frame.grow(3000)
+  frame.flush()
+  assert.equal(frame.view.y, 900)
+  assert.equal(frame.posted.filter(message => message.type === 'ready').length, 1)
+  frame.view.y = 0
+  frame.fire('scroll')
+  assert.equal(frame.view.y, 900)
+  assert.equal(frame.posted.some(message => message.type === 'view'), false)
+  frame.fire('pointerdown')
+  frame.flush()
+  assert.deepEqual(frame.posted.filter(message => message.type === 'view').map(message => message.y), [900])
+})
+
 test('registerWhile follows the preference both ways and cleans up', async () => {
   const { registerWhile } = await loadModule()
   const enabled = observable(false)
