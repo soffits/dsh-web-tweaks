@@ -15,3 +15,4 @@
 ## Not adopted
 - A data channel from the page to DSH (fetching a JSON next to the file): the sandboxed frame has an opaque origin, the DSH session cookie is `SameSite=Strict` and DSH refuses cross-site API requests, so the file's bytes are the only way data reaches the page.
 - Changing the built-in renderer: belongs upstream; this feature is the shape such a change would take.
+- A swap keeps the previously shown frame mounted underneath for a second, and the shown frame has no background of its own: a frame that was hidden behind another may not have painted yet when it comes to the top, and until it does the old page shows through instead of a blank panel (measured: about 70 ms of blank preview on a large content change).
