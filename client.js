@@ -1581,7 +1581,7 @@ if(bundle.assets.length){
 document.open();document.write(html);document.close();
 const tag=${JSON.stringify(MESSAGE)};
 const post=message=>parent.postMessage({source:tag,...message},'*');
-let loaded=false,shown=false,guard=false,target={x:0,y:0},queued=false,pointer;
+let loaded=false,shown=false,guard=false,target={x:0,y:0},queued=false,pointer,moved=false;
 const load=()=>{if(!loaded){loaded=true;post({type:'loaded'})}};
 if(document.readyState==='complete')load();else addEventListener('load',load,{once:true});
 setTimeout(load,${READY_FALLBACK_MS});
@@ -1590,11 +1590,11 @@ const reached=()=>Math.abs(scrollX-target.x)<=1&&Math.abs(scrollY-target.y)<=1;
 const hold=()=>{if(guard&&!reached())scrollTo(target.x,target.y)};
 const report=()=>{
   if(!shown||queued)return;queued=true;
-  requestAnimationFrame(()=>{queued=false;const at=guard?target:{x:scrollX,y:scrollY};post({type:'view',x:at.x,y:at.y,hash:location.hash,...(pointer?{pointer}:{})})});
+  requestAnimationFrame(()=>{queued=false;const at=guard?target:{x:scrollX,y:scrollY};post({type:'view',x:at.x,y:at.y,hash:location.hash,...(moved?{pointer}:{})});moved=false});
 };
-const track=event=>{if(!event.isTrusted)return;pointer={x:event.clientX,y:event.clientY,kind:event.pointerType,buttons:event.buttons,inside:true};report()};
+const track=event=>{if(!event.isTrusted)return;pointer={x:event.clientX,y:event.clientY,kind:event.pointerType,buttons:event.buttons,inside:true};moved=true;report()};
 for(const type of ['pointermove','pointerdown','pointerup'])addEventListener(type,track,{capture:true,passive:true});
-const away=event=>{if(event.isTrusted&&pointer?.inside){pointer={...pointer,inside:false};report()}};
+const away=event=>{if(event.isTrusted&&pointer?.inside){pointer={...pointer,inside:false};moved=true;report()}};
 addEventListener('pointerout',event=>{if(!event.relatedTarget)away(event)},{capture:true,passive:true});
 document.documentElement.addEventListener('pointerleave',away,{passive:true});
 const release=()=>{if(guard){guard=false;report()}};
