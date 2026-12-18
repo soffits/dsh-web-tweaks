@@ -1453,6 +1453,9 @@ feature("liveHtml", {
     const MESSAGE = 'dsh-live-html'
     const READY_FALLBACK_MS = 1500
     const SWAP_FALLBACK_MS = 4000
+    const STEP_FALLBACK_MS = 50
+    const SETTLE_MS = 1000
+    const GUARD_MS = 1500
     const RETIRE_MS = 1000
     const MAX_ASSET_BYTES = 4 * 1024 * 1024
     const MAX_TOTAL_BYTES = 32 * 1024 * 1024
@@ -1568,27 +1571,38 @@ if(bundle.assets.length){
 document.open();document.write(html);document.close();
 const tag=${JSON.stringify(MESSAGE)};
 const post=message=>parent.postMessage({source:tag,...message},'*');
-let loaded=false,shown=false;
+let loaded=false,shown=false,guard=false,target={x:0,y:0},queued=false;
 const load=()=>{if(!loaded){loaded=true;post({type:'loaded'})}};
 if(document.readyState==='complete')load();else addEventListener('load',load,{once:true});
 setTimeout(load,${READY_FALLBACK_MS});
+const next=step=>{let done=false;const run=()=>{if(!done){done=true;step()}};requestAnimationFrame(run);setTimeout(run,${STEP_FALLBACK_MS})};
+const reached=()=>Math.abs(scrollX-target.x)<=1&&Math.abs(scrollY-target.y)<=1;
+const hold=()=>{if(guard&&!reached())scrollTo(target.x,target.y)};
+const report=()=>{
+  if(!shown||guard||queued)return;queued=true;
+  requestAnimationFrame(()=>{queued=false;post({type:'view',x:scrollX,y:scrollY,hash:location.hash})});
+};
+const release=()=>{if(guard){guard=false;report()}};
+for(const type of ['wheel','touchstart','pointerdown','keydown'])addEventListener(type,release,{capture:true,passive:true});
+addEventListener('scroll',()=>{if(guard)hold();else report()},{passive:true});
+addEventListener('hashchange',report);
+new ResizeObserver(hold).observe(document.documentElement);
 addEventListener('message',event=>{
   if(event.source!==parent||event.data?.source!==tag||event.data.type!=='restore'||shown)return;
-  shown=true;
+  shown=true;guard=true;
   const hash=String(event.data.hash??'');
   if(hash!==location.hash)location.replace(hash||'#');
   const clear=element=>!element||/^(transparent|rgba\(.*,\s*0\))$/.test(getComputedStyle(element).backgroundColor);
   if(event.data.background&&clear(document.documentElement)&&clear(document.body))document.documentElement.style.backgroundColor=event.data.background;
-  scrollTo(event.data.x,event.data.y);
-  requestAnimationFrame(()=>requestAnimationFrame(()=>post({type:'ready'})));
+  target={x:Number(event.data.x)||0,y:Number(event.data.y)||0};
+  const started=performance.now();
+  const settle=()=>{
+    scrollTo(target.x,target.y);
+    if(!reached()&&performance.now()-started<${SETTLE_MS})return next(settle);
+    next(()=>next(()=>{post({type:'ready'});setTimeout(release,${GUARD_MS})}));
+  };
+  settle();
 });
-let queued=false;
-const report=()=>{
-  if(!shown||queued)return;queued=true;
-  requestAnimationFrame(()=>{queued=false;post({type:'view',x:scrollX,y:scrollY,hash:location.hash})});
-};
-addEventListener('scroll',report,{passive:true});
-addEventListener('hashchange',report);
 })()</script>`
     }
 
