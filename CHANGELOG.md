@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Live HTML preview: no blank panel when a new version comes to the front. A frame that waited behind the one on screen could take a moment to paint once raised, and the preview showed an empty panel for about 70 ms on a large change; the old version now stays underneath for a second and shows until the new one has painted. A page without a background of its own is painted with the preview's background, as the built-in viewer shows it, so the old version never shows through it.
+
 ## 0.5.0
 
 - Live HTML preview: the page's URL fragment carries over to each new version, as the scroll position already did. A page can keep its own view state (an open tab, an expanded row) in `location.hash`, changed with `location.replace('#…')`, and find it again after the file is rewritten, as it would after reloading the file opened directly.
