@@ -18,6 +18,7 @@ export const Config = z.object({
   fileDownload: z.object({ enabled: enabled(FEATURES.fileDownload.description) }).default({}),
   subagentModel: z.object({ enabled: enabled(FEATURES.subagentModel.description) }).default({}),
   silentReply: z.object({ enabled: enabled(FEATURES.silentReply.description) }).default({}),
+  liveHtml: z.object({ enabled: enabled(FEATURES.liveHtml.description) }).default({}),
   sessionModel: z.object({ enabled: enabled(FEATURES.sessionModel.description) }).default({}),
 })
 

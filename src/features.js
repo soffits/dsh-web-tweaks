@@ -24,6 +24,11 @@ export const FEATURES = Object.freeze({
     browser: true,
     description: 'Hide an assistant message whose whole text is [SILENT], the answer a scheduled job gives when it has nothing to say.',
   },
+  liveHtml: {
+    folder: 'live-html',
+    browser: true,
+    description: 'Update HTML previews in place when the file changes: the new version loads behind the current one and the scroll position carries over.',
+  },
   sessionModel: {
     folder: 'session-model',
     browser: false,

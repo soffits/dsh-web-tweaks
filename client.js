@@ -1435,6 +1435,311 @@ feature("silentReply", {
   },
 })
 
+// ---- features/live-html/client.js
+feature("liveHtml", {
+  id: 'dsh-live-html',
+  factory: (require) => {
+    const module = { exports: {} }
+    const exports = module.exports
+    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
+
+    const React = require('react')
+    const h = React.createElement
+
+    const NS = 'liveHtml'
+    const BODY_ID = '@soffits/dsh-web-tweaks/live-html'
+    const EXTENSIONS = ['html', 'htm']
+    const FILE_PREFIX = 'dsh-resource://file/'
+    const MESSAGE = 'dsh-live-html'
+    const READY_FALLBACK_MS = 1500
+    const SWAP_FALLBACK_MS = 4000
+    const MAX_ASSET_BYTES = 4 * 1024 * 1024
+    const MAX_TOTAL_BYTES = 32 * 1024 * 1024
+    const MAX_ASSETS = 64
+
+    const en = { title: 'HTML (live)', frame: 'HTML preview', loading: 'Loading…', failed: 'This HTML file could not be shown.' }
+    const zh = { title: 'HTML（实时）', frame: 'HTML 预览', loading: '正在加载…', failed: '无法显示这个 HTML 文件。' }
+
+    const scrolls = new Map()
+
+    function fileOf(address) {
+      if (!address.startsWith(FILE_PREFIX)) throw new Error(`live-html: not a file address "${address}"`)
+      const end = address.search(/[?#]/u)
+      const [scope, id, ...segments] = address.slice(FILE_PREFIX.length, end === -1 ? undefined : end).split('/')
+      if (scope !== 'session' || id === undefined || id === '' || segments.length === 0) {
+        throw new Error(`live-html: not a session file address "${address}"`)
+      }
+      return { sessionId: decodeURIComponent(id), path: segments.map(decodeURIComponent).join('/') }
+    }
+
+    function fileAddress(sessionId, path) {
+      const encode = segment => encodeURIComponent(segment).replace(/%3A/giu, ':')
+      const normalized = path.replace(/\\/gu, '/').replace(/^(?:\.\/)+/u, '')
+      return `${FILE_PREFIX}session/${encode(sessionId)}/${normalized.split('/').map(encode).join('/')}`
+    }
+
+    function relativeReference(reference) {
+      return reference.length > 0 && !/^(?:[a-z][a-z\d+.-]*:|[/\\#?])/iu.test(reference) && !reference.includes('\0')
+    }
+
+    function referencePath(reference) {
+      const suffix = reference.search(/[?#]/u)
+      return suffix === -1 ? reference : reference.slice(0, suffix)
+    }
+
+    function decodeUtf8(data) {
+      return new TextDecoder('utf-8', { fatal: true }).decode(data)
+    }
+
+    function base64Utf8(text) {
+      const bytes = new TextEncoder().encode(text)
+      let binary = ''
+      for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
+      return btoa(binary)
+    }
+
+    function assetReferences(html) {
+      const template = document.createElement('template')
+      template.innerHTML = html
+      if (template.content.querySelector('base[href]') !== null) return []
+      const found = []
+      const seen = new Set()
+      for (const element of template.content.querySelectorAll('script[src],link[href]')) {
+        const script = element.localName === 'script'
+        const type = element.getAttribute('type')?.trim().toLowerCase() ?? ''
+        if (script && !['', 'text/javascript', 'application/javascript'].includes(type)) continue
+        if (!script && !(element.getAttribute('rel') ?? '').toLowerCase().split(/\s+/u).includes('stylesheet')) continue
+        const reference = element.getAttribute(script ? 'src' : 'href')
+        if (!relativeReference(reference) || !(script ? /\.js$/iu : /\.css$/iu).test(referencePath(reference))) continue
+        const kind = script ? 'script' : 'stylesheet'
+        const key = `${kind}:${reference}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        found.push({ kind, reference })
+      }
+      return found
+    }
+
+    async function packHtml(data, references, readRelative, signal) {
+      let total = data.byteLength
+      if (total > MAX_TOTAL_BYTES) throw new Error('live-html: document exceeds its byte limit')
+      if (references.length > MAX_ASSETS) throw new Error('live-html: too many scripts and stylesheets')
+      const assets = []
+      for (const { kind, reference } of references) {
+        signal.throwIfAborted()
+        const asset = await readRelative(decodeURIComponent(referencePath(reference)), signal)
+        if (asset.byteLength > MAX_ASSET_BYTES) throw new Error('live-html: asset exceeds its byte limit')
+        total += asset.byteLength
+        if (total > MAX_TOTAL_BYTES) throw new Error('live-html: document exceeds its byte limit')
+        assets.push({ kind, reference, text: decodeUtf8(asset) })
+      }
+      return { html: decodeUtf8(data), assets }
+    }
+
+    function frameDocument(bundle) {
+      const payload = base64Utf8(JSON.stringify(bundle))
+      return `<!doctype html><meta charset="utf-8"><script>(()=>{
+const bytes=Uint8Array.from(atob("${payload}"),c=>c.charCodeAt(0));
+const bundle=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+let html=bundle.html;
+if(bundle.assets.length){
+  const parsed=new DOMParser().parseFromString(html,'text/html');
+  for(const asset of bundle.assets){
+    const script=asset.kind==='script';
+    const url=URL.createObjectURL(new Blob([asset.text],{type:script?'application/javascript':'text/css'}));
+    const attribute=script?'src':'href';
+    for(const element of parsed.querySelectorAll(script?'script[src]':'link[rel~="stylesheet" i][href]')){
+      if(element.getAttribute(attribute)===asset.reference)element.setAttribute(attribute,url);
+    }
+  }
+  html='<!doctype html>'+parsed.documentElement.outerHTML;
+}
+document.open();document.write(html);document.close();
+const tag=${JSON.stringify(MESSAGE)};
+const post=message=>parent.postMessage({source:tag,...message},'*');
+let loaded=false,shown=false;
+const load=()=>{if(!loaded){loaded=true;post({type:'loaded'})}};
+if(document.readyState==='complete')load();else addEventListener('load',load,{once:true});
+setTimeout(load,${READY_FALLBACK_MS});
+addEventListener('message',event=>{
+  if(event.source!==parent||event.data?.source!==tag||event.data.type!=='restore'||shown)return;
+  shown=true;
+  scrollTo(event.data.x,event.data.y);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>post({type:'ready'})));
+});
+let queued=false;
+addEventListener('scroll',()=>{
+  if(!shown||queued)return;queued=true;
+  requestAnimationFrame(()=>{queued=false;post({type:'scroll',x:scrollX,y:scrollY})});
+},{passive:true});
+})()</script>`
+    }
+
+    function frameStyle(hidden) {
+      return {
+        position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', border: 'none',
+        background: 'var(--dsw-alias-bg-base)', visibility: hidden ? 'hidden' : 'visible',
+      }
+    }
+
+    function LiveHtmlBody({ content, resourceAddress, setResources, useTabInfo, read, t }) {
+      const { tab } = useTabInfo()
+      const frameName = `dsh-sidebar-html-${tab.id}`
+      const revision = content.kind === 'renderer' ? content.revision : undefined
+      const contentRef = React.useRef(content)
+      contentRef.current = content
+      const [frames, setFrames] = React.useState([])
+      const [failed, setFailed] = React.useState(false)
+      const elements = React.useRef(new Map())
+
+      React.useEffect(() => {
+        const forget = () => { scrolls.delete(tab.id) }
+        tab.signal.addEventListener('abort', forget, { once: true })
+        return () => { tab.signal.removeEventListener('abort', forget) }
+      }, [tab.id, tab.signal])
+
+      React.useEffect(() => {
+        if (revision === undefined) return undefined
+        const controller = new AbortController()
+        const signal = AbortSignal.any([tab.signal, controller.signal])
+        let url
+        void (async () => {
+          const file = fileOf(resourceAddress)
+          const result = await read(file.sessionId, file.path, {}, signal)
+          if (!result.ok) throw new Error(result.error.message)
+          const resources = new Set()
+          const readRelative = async (path, readSignal) => {
+            const related = await read(file.sessionId, path, { baseFile: file.path }, readSignal)
+            const at = related.ok ? related.value.absolutePath : related.error.details?.path
+            if (typeof at === 'string') resources.add(fileAddress(file.sessionId, at))
+            if (!related.ok) throw new Error(related.error.message)
+            return related.value.data
+          }
+          const html = decodeUtf8(result.value.data)
+          try {
+            const bundle = await packHtml(result.value.data, assetReferences(html), readRelative, signal)
+            signal.throwIfAborted()
+            url = URL.createObjectURL(new Blob([frameDocument(bundle)], { type: 'text/html' }))
+          } finally {
+            if (!signal.aborted) setResources([...resources])
+          }
+          contentRef.current.loaded(result.value.version)
+          setFailed(false)
+          setFrames(current => [...current.filter(frame => frame.ready), { url, ready: false }])
+          url = undefined
+        })().catch((error) => {
+          if (signal.aborted) return
+          console.warn('live-html:', error)
+          contentRef.current.failed()
+          setFailed(true)
+        })
+        return () => {
+          controller.abort()
+          if (url !== undefined) URL.revokeObjectURL(url)
+        }
+      }, [revision, resourceAddress, tab.id, tab.signal, read, setResources])
+
+      React.useEffect(() => {
+        const onMessage = (event) => {
+          if (event.data?.source !== MESSAGE) return
+          const frame = frames.find(candidate => elements.current.get(candidate.url)?.contentWindow === event.source)
+          if (frame === undefined) return
+          if (event.data.type === 'scroll' && frame === frames.findLast(candidate => candidate.ready)) {
+            scrolls.set(tab.id, { x: Number(event.data.x) || 0, y: Number(event.data.y) || 0 })
+          } else if (event.data.type === 'loaded' && !frame.ready) {
+            event.source.postMessage({ source: MESSAGE, type: 'restore', ...(scrolls.get(tab.id) ?? { x: 0, y: 0 }) }, '*')
+          } else if (event.data.type === 'ready' && !frame.ready) {
+            setFrames(current => current.includes(frame) ? [{ url: frame.url, ready: true }] : current)
+          }
+        }
+        window.addEventListener('message', onMessage)
+        return () => { window.removeEventListener('message', onMessage) }
+      }, [frames, tab.id])
+
+      const pending = frames.at(-1)?.ready === false ? frames.at(-1) : undefined
+      React.useEffect(() => {
+        if (pending === undefined) return undefined
+        const timer = setTimeout(() => {
+          setFrames(current => current.includes(pending) ? [{ url: pending.url, ready: true }] : current)
+        }, SWAP_FALLBACK_MS)
+        return () => { clearTimeout(timer) }
+      }, [pending])
+
+      const live = React.useRef(new Set())
+      React.useEffect(() => {
+        const urls = new Set(frames.map(frame => frame.url))
+        for (const url of live.current) if (!urls.has(url)) URL.revokeObjectURL(url)
+        live.current = urls
+      }, [frames])
+      React.useEffect(() => () => { for (const url of live.current) URL.revokeObjectURL(url) }, [])
+
+      if (frames.length === 0) {
+        return h('p', { style: { margin: 0, padding: 10, color: 'var(--dsw-alias-label-secondary)' }, role: failed ? 'alert' : undefined },
+          failed ? t('failed') : t('loading'))
+      }
+      const shown = frames.findLast(frame => frame.ready) ?? frames.at(-1)
+      return h('div', { style: { position: 'relative', width: '100%', height: '100%', minHeight: 240 }, 'data-live-html': '' },
+        frames.map(frame => h('iframe', {
+          key: frame.url,
+          ref: (element) => { if (element === null) elements.current.delete(frame.url); else elements.current.set(frame.url, element) },
+          src: frame.url,
+          name: frameName,
+          sandbox: 'allow-scripts',
+          title: t('frame'),
+          'aria-hidden': frame === shown ? undefined : true,
+          tabIndex: frame === shown ? undefined : -1,
+          style: frameStyle(frame !== shown),
+          'data-html-preview': '',
+        })))
+    }
+
+    function definition(t) {
+      return { id: BODY_ID, extensions: EXTENSIONS, priority: 'extension', title: () => t('title'), loading: 'renderer', wrap: false }
+    }
+
+    function registerWhile(enabled, register) {
+      let dispose
+      const sync = () => {
+        const on = enabled.getSnapshot()
+        if (on && dispose === undefined) dispose = register()
+        else if (!on && dispose !== undefined) {
+          dispose()
+          dispose = undefined
+        }
+      }
+      sync()
+      const unsubscribe = enabled.subscribe(sync)
+      return () => {
+        unsubscribe()
+        dispose?.()
+      }
+    }
+
+    const inject = ['slots', 'locale', 'documentPreviews', 'configForms', 'remote', 'remote.workspaceFiles']
+
+    function apply(ctx) {
+      ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'live-html: dictionaries')
+      const t = ctx.locale.bind(NS)
+      const read = (...args) => ctx.remote.workspaceFiles.readBytes(...args)
+      ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
+        name: 'sidebar.right.tab.document', key: BODY_ID, locale: NS, inject: () => ({ read }),
+      }, LiveHtmlBody)), 'live-html: body')
+      ctx.effect(() => registerWhile(ctx.configForms.developerTools.enabled,
+        () => ctx.documentPreviews.register(definition(t))), 'live-html: definition')
+    }
+
+    exports.apply = apply
+    exports.inject = inject
+    exports.fileOf = fileOf
+    exports.fileAddress = fileAddress
+    exports.relativeReference = relativeReference
+    exports.frameDocument = frameDocument
+    exports.registerWhile = registerWhile
+    exports.definition = definition
+    return module.exports
+  },
+})
+
 // ---- src/runtime.js
 function runFeatures(ctx, factories, require) {
   const doc = typeof document === 'undefined' ? undefined : document
