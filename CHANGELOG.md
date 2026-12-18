@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Live HTML preview: hover survives updates. With the mouse resting over the page, each new version receives a `pointermove` at the same point before it shows, so a chart's hover readout stays up while the data changes underneath; once the pointer leaves the preview, new versions get none. Only `pointermove` is replayed, never a press or click.
+
 ## 0.5.2
 
 - Live HTML preview: scrolled down in a page whose height arrives a little after it loads (a script that renders the page, fonts, sections it opens), a new version could come to the front higher up than where you were and jump back later. A new version now comes to the front only once its scroll position has been reached, and holds it until you scroll or tap.

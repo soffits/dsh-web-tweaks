@@ -27,15 +27,25 @@ window.__ModuleLoader__.load({
     const zh = { title: 'HTML（实时）', frame: 'HTML 预览', loading: '正在加载…', failed: '无法显示这个 HTML 文件。' }
 
     const MAX_HASH_LENGTH = 4096
+    const POINTER_KINDS = ['mouse', 'pen', 'touch']
     const views = new Map()
 
-    function viewOf(data) {
+    const AWAY = Object.freeze({ x: 0, y: 0, kind: 'mouse', buttons: 0, inside: false })
+
+    function pointerOf(data) {
+      if (typeof data !== 'object' || data === null || data.inside !== true) return AWAY
+      const { x, y, kind, buttons } = data
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !POINTER_KINDS.includes(kind)) return AWAY
+      return { x, y, kind, buttons: Number.isInteger(buttons) && buttons >= 0 && buttons < 64 ? buttons : 0, inside: true }
+    }
+
+    function viewOf(data, previous = AWAY) {
       const hash = typeof data.hash === 'string' && data.hash.length <= MAX_HASH_LENGTH && (data.hash === '' || data.hash.startsWith('#')) ? data.hash : ''
-      return { x: Number(data.x) || 0, y: Number(data.y) || 0, hash }
+      return { x: Number(data.x) || 0, y: Number(data.y) || 0, hash, pointer: data.pointer === undefined ? previous : pointerOf(data.pointer) }
     }
 
     function viewFor(tabId) {
-      return views.get(tabId) ?? { x: 0, y: 0, hash: '' }
+      return views.get(tabId) ?? { x: 0, y: 0, hash: '', pointer: AWAY }
     }
 
     function fileOf(address) {
@@ -133,7 +143,7 @@ if(bundle.assets.length){
 document.open();document.write(html);document.close();
 const tag=${JSON.stringify(MESSAGE)};
 const post=message=>parent.postMessage({source:tag,...message},'*');
-let loaded=false,shown=false,guard=false,target={x:0,y:0},queued=false;
+let loaded=false,shown=false,guard=false,target={x:0,y:0},queued=false,pointer,moved=false;
 const load=()=>{if(!loaded){loaded=true;post({type:'loaded'})}};
 if(document.readyState==='complete')load();else addEventListener('load',load,{once:true});
 setTimeout(load,${READY_FALLBACK_MS});
@@ -141,12 +151,22 @@ const next=step=>{let done=false;const run=()=>{if(!done){done=true;step()}};req
 const reached=()=>Math.abs(scrollX-target.x)<=1&&Math.abs(scrollY-target.y)<=1;
 const hold=()=>{if(guard&&!reached())scrollTo(target.x,target.y)};
 const report=()=>{
-  if(!shown||guard||queued)return;queued=true;
-  requestAnimationFrame(()=>{queued=false;post({type:'view',x:scrollX,y:scrollY,hash:location.hash})});
+  if(!shown||queued)return;queued=true;
+  requestAnimationFrame(()=>{queued=false;const at=guard?target:{x:scrollX,y:scrollY};post({type:'view',x:at.x,y:at.y,hash:location.hash,...(moved?{pointer}:{})});moved=false});
 };
+const track=event=>{if(!event.isTrusted)return;pointer={x:event.clientX,y:event.clientY,kind:event.pointerType,buttons:event.buttons,inside:true};moved=true;report()};
+for(const type of ['pointermove','pointerdown','pointerup'])addEventListener(type,track,{capture:true,passive:true});
+const away=event=>{if(event.isTrusted&&pointer?.inside){pointer={...pointer,inside:false};moved=true;report()}};
+addEventListener('pointerout',event=>{if(!event.relatedTarget)away(event)},{capture:true,passive:true});
+document.documentElement.addEventListener('pointerleave',away,{passive:true});
 const release=()=>{if(guard){guard=false;report()}};
 for(const type of ['wheel','touchstart','pointerdown','keydown'])addEventListener(type,release,{capture:true,passive:true});
 addEventListener('scroll',()=>{if(guard)hold();else report()},{passive:true});
+const hover=at=>{
+  if(at?.inside!==true)return;
+  const element=document.elementFromPoint(at.x,at.y);
+  if(element)element.dispatchEvent(new PointerEvent('pointermove',{clientX:at.x,clientY:at.y,pointerType:at.kind,buttons:at.buttons,bubbles:true,composed:true}));
+};
 addEventListener('hashchange',report);
 new ResizeObserver(hold).observe(document.documentElement);
 addEventListener('message',event=>{
@@ -161,6 +181,7 @@ addEventListener('message',event=>{
   const settle=()=>{
     scrollTo(target.x,target.y);
     if(!reached()&&performance.now()-started<${SETTLE_MS})return next(settle);
+    hover(event.data.pointer);
     next(()=>next(()=>{post({type:'ready'});setTimeout(release,${GUARD_MS})}));
   };
   settle();
@@ -191,6 +212,17 @@ addEventListener('message',event=>{
       const [frames, setFrames] = React.useState([])
       const [failed, setFailed] = React.useState(false)
       const elements = React.useRef(new Map())
+      const box = React.useRef(null)
+
+      React.useEffect(() => {
+        const away = (event) => {
+          if (box.current?.contains(event.target)) return
+          const view = views.get(tab.id)
+          if (view?.pointer.inside) views.set(tab.id, { ...view, pointer: AWAY })
+        }
+        for (const type of ['pointerover', 'pointermove']) window.addEventListener(type, away, { capture: true, passive: true })
+        return () => { for (const type of ['pointerover', 'pointermove']) window.removeEventListener(type, away, { capture: true }) }
+      }, [tab.id])
 
       React.useEffect(() => {
         const forget = () => { views.delete(tab.id) }
@@ -246,7 +278,7 @@ addEventListener('message',event=>{
           const frame = frames.find(candidate => elements.current.get(candidate.url)?.contentWindow === event.source)
           if (frame === undefined) return
           if (event.data.type === 'view' && frame === frames.findLast(candidate => candidate.ready && !candidate.retired)) {
-            views.set(tab.id, viewOf(event.data))
+            views.set(tab.id, viewOf(event.data, viewFor(tab.id).pointer))
           } else if (event.data.type === 'loaded' && !frame.ready) {
             const element = elements.current.get(frame.url)
             event.source.postMessage({ source: MESSAGE, type: 'restore', ...viewFor(tab.id), background: getComputedStyle(element).backgroundColor }, '*')
@@ -287,7 +319,7 @@ addEventListener('message',event=>{
           failed ? t('failed') : t('loading'))
       }
       const shown = frames.findLast(frame => frame.ready && !frame.retired) ?? frames.at(-1)
-      return h('div', { style: { position: 'relative', width: '100%', height: '100%', minHeight: 240 }, 'data-live-html': '' },
+      return h('div', { ref: box, style: { position: 'relative', width: '100%', height: '100%', minHeight: 240 }, 'data-live-html': '' },
         frames.map(frame => h('iframe', {
           key: frame.url,
           ref: (element) => { if (element === null) elements.current.delete(frame.url); else elements.current.set(frame.url, element) },
@@ -345,6 +377,7 @@ addEventListener('message',event=>{
     exports.frameDocument = frameDocument
     exports.registerWhile = registerWhile
     exports.viewOf = viewOf
+    exports.pointerOf = pointerOf
     exports.promote = promote
     exports.definition = definition
     return module.exports

@@ -75,10 +75,10 @@ test('frameDocument carries the page as base64 so markup in it cannot end the bo
 
 test('viewOf keeps scroll offsets and a fragment, and drops anything else', async () => {
   const { viewOf } = await loadModule()
-  assert.deepEqual(viewOf({ x: 3, y: '40', hash: '#tab=stx&open=a,b' }), { x: 3, y: 40, hash: '#tab=stx&open=a,b' })
-  assert.deepEqual(viewOf({ x: 'nope', hash: 'javascript:alert(1)' }), { x: 0, y: 0, hash: '' })
-  assert.deepEqual(viewOf({ hash: `#${'a'.repeat(5000)}` }), { x: 0, y: 0, hash: '' })
-  assert.deepEqual(viewOf({ hash: 7 }), { x: 0, y: 0, hash: '' })
+  assert.deepEqual(viewOf({ x: 3, y: '40', hash: '#tab=stx&open=a,b' }), { x: 3, y: 40, hash: '#tab=stx&open=a,b', pointer: { x: 0, y: 0, kind: 'mouse', buttons: 0, inside: false } })
+  assert.deepEqual(viewOf({ x: 'nope', hash: 'javascript:alert(1)' }), { x: 0, y: 0, hash: '', pointer: { x: 0, y: 0, kind: 'mouse', buttons: 0, inside: false } })
+  assert.deepEqual(viewOf({ hash: `#${'a'.repeat(5000)}` }), { x: 0, y: 0, hash: '', pointer: { x: 0, y: 0, kind: 'mouse', buttons: 0, inside: false } })
+  assert.deepEqual(viewOf({ hash: 7 }), { x: 0, y: 0, hash: '', pointer: { x: 0, y: 0, kind: 'mouse', buttons: 0, inside: false } })
 })
 
 test('the frame reports its fragment and takes the kept one back before it shows', async () => {
@@ -108,7 +108,11 @@ function runFrame(frameDocument) {
     TextDecoder,
     DOMParser: class {},
     URL, Blob,
-    document: { open() {}, write() {}, close() {}, readyState: 'complete', documentElement: {}, body: {} },
+    document: {
+      open() {}, write() {}, close() {}, readyState: 'complete', documentElement: { addEventListener() {} }, body: {},
+      elementFromPoint: (x, y) => ({ dispatchEvent: event => posted.push({ type: 'dispatched', event, x, y }) }),
+    },
+    PointerEvent: class { constructor(type, init) { Object.assign(this, init, { type }) } },
     location: { hash: '', replace(hash) { this.hash = hash === '#' ? '' : hash } },
     parent: { postMessage: message => posted.push(message) },
     addEventListener: (type, listener) => { listeners.set(type, [...(listeners.get(type) ?? []), listener]) },
@@ -149,6 +153,39 @@ test('a new frame is revealed only once its scroll position has stuck, and holds
   frame.fire('pointerdown')
   frame.flush()
   assert.deepEqual(frame.posted.filter(message => message.type === 'view').map(message => message.y), [900])
+})
+
+test('a view without a pointer keeps the pointer known before', async () => {
+  const { viewOf } = await loadModule()
+  const inside = { x: 5, y: 6, kind: 'mouse', buttons: 0, inside: true }
+  assert.deepEqual(viewOf({ x: 1, y: 2, hash: '' }, inside).pointer, inside)
+  assert.equal(viewOf({ x: 1, y: 2, hash: '', pointer: { inside: false } }, inside).pointer.inside, false)
+})
+
+test('pointerOf keeps a pointer inside the page and treats anything else as away', async () => {
+  const { pointerOf } = await loadModule()
+  assert.deepEqual(pointerOf({ x: 10.5, y: 20, kind: 'mouse', buttons: 0, inside: true }), { x: 10.5, y: 20, kind: 'mouse', buttons: 0, inside: true })
+  assert.deepEqual(pointerOf({ x: 1, y: 2, kind: 'pen', buttons: 999, inside: true }), { x: 1, y: 2, kind: 'pen', buttons: 0, inside: true })
+  for (const bad of [undefined, null, 'x', { x: 1, y: 2, kind: 'mouse', inside: false }, { x: NaN, y: 2, kind: 'mouse', inside: true }, { x: 1, y: 2, kind: 'eye', inside: true }]) {
+    assert.equal(pointerOf(bad).inside, false)
+  }
+})
+
+test('a new frame replays the kept pointer as a pointermove before it is revealed', async () => {
+  const { frameDocument } = await loadModule()
+  const frame = runFrame(frameDocument)
+  frame.grow(3000)
+  frame.fire('message', { source: 'dsh-live-html', type: 'restore', x: 0, y: 100, hash: '', pointer: { x: 30, y: 40, kind: 'mouse', buttons: 0, inside: true } })
+  frame.flush()
+  const order = frame.posted.map(message => message.type)
+  assert.ok(order.indexOf('dispatched') !== -1 && order.indexOf('dispatched') < order.indexOf('ready'))
+  const { event, x, y } = frame.posted.find(message => message.type === 'dispatched')
+  assert.deepEqual([event.type, event.clientX, event.clientY, event.pointerType, event.bubbles, x, y], ['pointermove', 30, 40, 'mouse', true, 30, 40])
+  const again = runFrame(frameDocument)
+  again.grow(3000)
+  again.fire('message', { source: 'dsh-live-html', type: 'restore', x: 0, y: 0, hash: '', pointer: { x: 30, y: 40, kind: 'mouse', buttons: 0, inside: false } })
+  again.flush()
+  assert.equal(again.posted.some(message => message.type === 'dispatched'), false)
 })
 
 test('registerWhile follows the preference both ways and cleans up', async () => {
