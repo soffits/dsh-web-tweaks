@@ -66,7 +66,7 @@ test('the Host starts the Host parts of the features that are on and tells the p
   assert.equal('enabled' in children[0].config, false)
   const { status, body } = call(routes[0].handler, { url: FEATURES_PATH })
   assert.equal(status, 200)
-  assert.deepEqual(JSON.parse(body), { customCss: true, sidebarSplit: false, fileDownload: true, subagentModel: true, silentReply: true, liveHtml: true, sessionModel: false })
+  assert.deepEqual(JSON.parse(body), { customCss: true, sidebarSplit: false, fileDownload: true, silentReply: true, liveHtml: true, sessionModel: false })
   assert.equal(call(routes[0].handler, { url: FEATURES_PATH, owner: false }).status, 401)
   assert.equal(call(routes[0].handler, { url: '/web-tweaks/other' }).status, 404)
 })
@@ -127,7 +127,7 @@ function page(answers) {
     effect: fn => { disposers.push(fn()) },
     plugin: feature => {
       created.push(feature)
-      const key = feature.inject?.includes?.('modelDirectories') ? 'subagentModel' : feature.listLimit ? 'sidebarSplit' : 'other'
+      const key = feature.inject?.includes?.('fileActions') ? 'fileDownload' : feature.listLimit ? 'sidebarSplit' : 'other'
       running.set(key, (running.get(key) ?? 0) + 1)
       return { dispose: () => running.set(key, running.get(key) - 1) }
     },
@@ -139,18 +139,18 @@ function page(answers) {
 
 test('the page starts only the features that are on, and follows a changed switch when it comes to the front', async () => {
   const off = Object.fromEntries(BROWSER_KEYS.map(key => [key, false]))
-  const view = page([{ ...off, sidebarSplit: true, subagentModel: true }, { ...off, subagentModel: true }])
+  const view = page([{ ...off, sidebarSplit: true, fileDownload: true }, { ...off, fileDownload: true }])
   assert.deepEqual(view.plugin.inject, [])
   await view.settle()
   assert.equal(view.running.get('sidebarSplit'), 1)
-  assert.equal(view.running.get('subagentModel'), 1)
+  assert.equal(view.running.get('fileDownload'), 1)
   assert.equal(view.created.length, 2)
   view.listeners.get('visibilitychange')()
   await view.settle()
   assert.equal(view.running.get('sidebarSplit'), 0)
-  assert.equal(view.running.get('subagentModel'), 1)
+  assert.equal(view.running.get('fileDownload'), 1)
   view.stop()
-  assert.equal(view.running.get('subagentModel'), 0)
+  assert.equal(view.running.get('fileDownload'), 0)
   assert.equal(view.listeners.has('visibilitychange'), false)
 })
 
