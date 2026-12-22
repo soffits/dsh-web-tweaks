@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- File download: you can see it. The button shows the percentage from the first click, and a card in the corner shows progress, time left, cancel and retry, then whether it finished. The card is `ctx.transfers` of [@soffits/dsh-plugin-sdk](https://github.com/soffits/dsh-plugin-sdk) 0.5.0 or later, which has to be installed in the profile; without it the button and the end notice still work.
+- File download: a download keeps going when you scroll away, close the preview or switch session; each of these used to stop it without a word.
+- File download: about twice as fast over a long line. Four 1 MiB windows are read at once instead of one 2 MiB window after another (90 MB at 200 ms round trip and 80 Mbit/s: 10.4 s instead of 19.9 s).
+- File download: a dropped connection is retried, and Retry goes on from what is already there. A file that changes on the way fails with that reason instead of being saved as a mix.
+- File download: the right-click Download takes the same road, so it works above 32 MiB, where it used to fail.
+- File download: iPhone and iPad save through the share sheet.
+
 ## 0.7.0
 
 - The subagent model label (`subagentModel`) is gone: DSH 0.3 shows a subagent session's model in the composer itself, so the label showed it twice. A `subagentModel` key left in the row's config is ignored.

@@ -10,22 +10,34 @@ async function loadModule() {
   assert.equal(registrations.length, 1)
   assert.equal(registrations[0].id, 'dsh-file-download')
   return registrations[0].factory((specifier) => {
-    if (specifier === 'react') return { createElement: () => null, useState: () => [false, () => {}], useRef: () => ({ current: null }), useEffect: () => {}, useCallback: (fn) => fn }
+    if (specifier === 'react') return { createElement: () => null, useState: () => [false, () => {}], useRef: () => ({ current: null }), useLayoutEffect: () => {}, useSyncExternalStore: (_subscribe, get) => get() }
     if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return { Button: 'Button', Tooltip: 'Tooltip', IconDownloadOutlineRegular: 'Icon' }
     throw new Error(`unexpected module request ${specifier}`)
   })
 }
 
-function fakeReadBytes(bytes, cap) {
-  const calls = []
-  const readBytes = async (sessionId, path, options) => {
-    calls.push({ sessionId, path, ...options.range })
-    const { offset, length } = options.range
+const MB = 1024 * 1024
+const pattern = length => new Uint8Array(length).map((_, index) => index % 251)
+const job = (more = {}) => ({ sessionId: 's1', path: '/f.bin', mediaType: 'application/octet-stream', window: MB, total: undefined, version: undefined, loaded: 0, parts: [], ...more })
+const never = () => new AbortController().signal
+const tick = (ms = 0) => new Promise(done => setTimeout(done, ms))
+
+function fakeFile(bytes, { cap = 2 * MB, sized = true } = {}) {
+  const file = { bytes, version: 'v1', calls: [], running: 0, most: 0, fail: () => undefined }
+  file.readBytes = async (sessionId, path, { range: { offset, length } }, signal) => {
+    file.calls.push({ sessionId, path, offset, length })
+    file.running += 1
+    file.most = Math.max(file.most, file.running)
+    await tick(1)
+    file.running -= 1
+    if (signal.aborted) return { ok: false, error: { code: 'gateway/cancelled' } }
+    const code = file.fail(offset)
+    if (code !== undefined) return { ok: false, error: { code } }
     if (length > cap) return { ok: false, error: { code: 'workspace-file/too-large', details: { path, limit: cap } } }
-    const data = bytes.subarray(offset, offset + length)
-    return { ok: true, value: { data, offset, eof: offset + data.byteLength >= bytes.byteLength } }
+    const data = file.bytes.subarray(offset, offset + length)
+    return { ok: true, value: { data, version: file.version, offset, eof: offset + data.byteLength >= file.bytes.byteLength, ...(sized ? { bytes: file.bytes.byteLength } : {}) } }
   }
-  return { readBytes, calls }
+  return file
 }
 
 test('registers under its own id with the services it uses', async () => {
@@ -49,95 +61,177 @@ test('mediaTypeOf knows common suffixes and leaves the rest empty', async () => 
   assert.equal(mediaTypeOf('.bashrc'), '')
 })
 
-test('readWhole walks windows until eof and keeps every byte', async () => {
-  const { readWhole } = await loadModule()
-  const bytes = new Uint8Array(5 * 1024 * 1024 + 7).map((_, index) => index % 251)
-  const { readBytes, calls } = fakeReadBytes(bytes, 2 * 1024 * 1024)
-  const blob = await readWhole(readBytes, 's1', '/f.bin', 'application/octet-stream', new AbortController().signal)
-  assert.equal(blob.size, bytes.byteLength)
-  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes)
+const reading = async (file, target, signal = never()) => {
+  const { createReader } = await loadModule()
+  const changes = []
+  const read = createReader({ readBytes: file.readBytes, pause: async () => {} })
+  const blob = await read(target, signal, () => { changes.push([target.loaded, target.struggling.size]) })
+  return { blob, changes }
+}
+const same = async (blob, bytes) => assert.ok(Buffer.from(await blob.arrayBuffer()).equals(Buffer.from(bytes)))
+
+test('a file is read in parallel windows and comes out whole', async () => {
+  const file = fakeFile(pattern(9 * MB + 7))
+  const target = job()
+  const { blob, changes } = await reading(file, target)
+  await same(blob, file.bytes)
   assert.equal(blob.type, 'application/octet-stream')
-  assert.equal(calls.length, 3)
-  assert.ok(calls.every((call) => call.sessionId === 's1' && call.path === '/f.bin'))
+  assert.equal(file.calls.length, 10)
+  assert.equal(file.most, 4)
+  assert.equal(target.loaded, target.total)
+  assert.deepEqual(changes.map(([loaded]) => loaded), changes.map(([loaded]) => loaded).sort((a, b) => a - b))
 })
 
-test('readWhole follows a tighter window cap the Host names', async () => {
-  const { readWhole } = await loadModule()
-  const bytes = new Uint8Array(300 * 1024).fill(9)
-  const { readBytes, calls } = fakeReadBytes(bytes, 128 * 1024)
-  const blob = await readWhole(readBytes, 's', '/f', '', new AbortController().signal)
-  assert.equal(blob.size, bytes.byteLength)
-  assert.equal(calls[0].length, 2 * 1024 * 1024)
-  assert.ok(calls.slice(1).every((call) => call.length === 128 * 1024))
+test('two downloads share the lanes evenly', async () => {
+  const { createReader } = await loadModule()
+  const file = fakeFile(pattern(12 * MB))
+  const read = createReader({ readBytes: file.readBytes })
+  await Promise.all([read(job({ path: '/first' }), never(), () => {}), read(job({ path: '/second' }), never(), () => {})])
+  assert.equal(file.most, 4)
+  const half = file.calls.slice(0, file.calls.length / 2).filter(call => call.path === '/second').length
+  assert.ok(half >= 4, `the second had ${half} of the first ${file.calls.length / 2} windows`)
 })
 
-test('readWhole reads an empty file as an empty blob', async () => {
-  const { readWhole } = await loadModule()
-  const { readBytes } = fakeReadBytes(new Uint8Array(0), 2 * 1024 * 1024)
-  const blob = await readWhole(readBytes, 's', '/empty', 'text/plain', new AbortController().signal)
-  assert.equal(blob.size, 0)
+test('a tighter window cap, a missing size and an empty file are read too', async () => {
+  for (const file of [fakeFile(pattern(300 * 1024), { cap: 128 * 1024 }), fakeFile(pattern(3 * MB + 5), { sized: false }), fakeFile(new Uint8Array(0)), fakeFile(new Uint8Array(0), { sized: false })]) {
+    const { blob } = await reading(file, job())
+    await same(blob, file.bytes)
+  }
 })
 
-test('readWhole rejects on a failed read and on abort', async () => {
-  const { readWhole } = await loadModule()
-  const failing = async () => ({ ok: false, error: { code: 'workspace-file/not-found', details: {} } })
-  await assert.rejects(readWhole(failing, 's', '/gone', '', new AbortController().signal), /not-found/)
-  const controller = new AbortController()
-  controller.abort()
-  const { readBytes } = fakeReadBytes(new Uint8Array(10), 1024)
-  await assert.rejects(readWhole(readBytes, 's', '/f', '', controller.signal))
+test('a dropped window is asked for again, and says so meanwhile', async () => {
+  const file = fakeFile(pattern(3 * MB))
+  let drops = 2
+  file.fail = offset => (offset === MB && drops-- > 0 ? 'gateway/internal' : undefined)
+  const { blob, changes } = await reading(file, job())
+  await same(blob, file.bytes)
+  assert.ok(changes.some(([, struggling]) => struggling === 1))
+  assert.equal(changes.at(-1)[1], 0)
 })
 
-test('apply registers a header, an empty-state and a card control that save through fileActions', async () => {
+test('a read that fails for good keeps what it has, and going on asks only for the rest', async () => {
+  const file = fakeFile(pattern(5 * MB))
+  const target = job()
+  file.fail = offset => (offset === 3 * MB ? 'gateway/internal' : undefined)
+  await assert.rejects(reading(file, target), error => error.reason === 'connection')
+  const missing = 5 - Object.keys(target.parts).length
+  assert.ok(missing >= 1 && missing < 5)
+  file.fail = () => undefined
+  file.calls.length = 0
+  const { blob } = await reading(file, target)
+  await same(blob, file.bytes)
+  assert.equal(file.calls.length, missing)
+})
+
+test('a file that is gone or changes on the way fails with that reason, without another try', async () => {
+  const gone = fakeFile(pattern(10))
+  gone.fail = () => 'workspace-file/not-found'
+  await assert.rejects(reading(gone, job()), error => error.reason === 'gone')
+  assert.equal(gone.calls.length, 1)
+  const changing = fakeFile(pattern(4 * MB))
+  changing.fail = (offset) => { if (offset > 0) changing.version = 'v2' }
+  await assert.rejects(reading(changing, job()), error => error.reason === 'changed')
+})
+
+async function applied({ file, inject = () => {}, save = async () => ({ status: 'requested' }) }) {
   const { apply } = await loadModule()
-  const registered = []
+  const slots = {}
   const notices = []
   const saves = []
-  const bytes = new Uint8Array([1, 2, 3])
-  const { readBytes } = fakeReadBytes(bytes, 1024)
-  const ctx = {
-    effect: (fn) => { fn() },
-    locale: { register: () => () => {}, bind: () => (key) => key },
-    slots: { inject: (_name, fn) => fn(), register: (options, component) => { registered.push({ options, component }); return () => {} } },
-    remote: { workspaceFiles: { readBytes } },
-    fileActions: { save: async (source, mode) => { saves.push({ source, mode, blob: await source.read(new AbortController().signal) }); return { status: 'requested' } } },
-    contextMenus: { notify: (text, ok) => { notices.push([text, ok]) } },
+  const menus = {}
+  const disposers = []
+  class FileActions {
+    async save(source, mode) {
+      saves.push({ source, mode, blob: await source.read?.() })
+      return save(source, mode)
+    }
   }
-  apply(ctx)
-  assert.deepEqual(registered.map((entry) => entry.options.name), ['sidebar.right.tab.document.actions', 'sidebar.right.tab.document.unpreviewable', 'deliverables.file.actions'])
-  const card = registered[2].options.inject().start
-  await card('session-9', '/home/a/report.docx', new AbortController().signal)
-  assert.equal(saves.pop().source.name, 'report.docx')
-  const { start } = registered[0].options.inject('session-1')
-  await start('/home/a/Duo-signing.zip', new AbortController().signal)
+  const fileActions = new FileActions()
+  const native = fileActions.save
+  apply({
+    effect: (fn) => { disposers.push(fn()) },
+    inject,
+    locale: { register: () => () => {}, bind: () => key => key },
+    slots: { inject: (_name, fn) => fn(), register: (options) => { slots[options.name] = options; return () => {} } },
+    remote: { workspaceFiles: { readBytes: file.readBytes } },
+    fileActions,
+    contextMenus: { notify: (text, ok) => { notices.push([text, ok]) }, register: (entry) => { menus[entry.target] = entry; return () => {} } },
+  })
+  return { slots, notices, saves, menus, fileActions, native, downloads: slots['deliverables.file.actions'].inject().downloads, dispose: () => { for (const dispose of disposers) dispose?.() } }
+}
+
+test('the card, the header and the empty state share one download per file, saved through fileActions', async () => {
+  const file = fakeFile(pattern(3))
+  const { slots, saves, notices, downloads } = await applied({ file })
+  assert.deepEqual(Object.keys(slots), ['sidebar.right.tab.document.actions', 'sidebar.right.tab.document.unpreviewable', 'deliverables.file.actions'])
+  assert.deepEqual(slots['sidebar.right.tab.document.actions'].inject('session-1'), { downloads, sessionId: 'session-1' })
+  const first = downloads.start('session-1', '/home/a/results.zip')
+  assert.equal(downloads.start('session-1', '/home/a/results.zip'), undefined)
+  assert.equal(downloads.get('session-1', '/home/a/results.zip').status, 'running')
+  await first
+  assert.equal(downloads.list().length, 0)
   assert.equal(saves.length, 1)
   assert.equal(saves[0].mode, 'download')
-  assert.equal(saves[0].source.name, 'Duo-signing.zip')
+  assert.equal(saves[0].source.name, 'results.zip')
   assert.equal(saves[0].source.mediaType, 'application/zip')
-  assert.match(saves[0].source.url, /api\/file\?path=%2Fhome%2Fa%2FDuo-signing\.zip$/)
+  assert.match(saves[0].source.url, /api\/file\?path=%2Fhome%2Fa%2Fresults\.zip$/)
   assert.equal(saves[0].blob.size, 3)
-  assert.deepEqual(notices, [['started', true], ['started', true]])
+  assert.deepEqual(notices, [['downloaded', true]])
 })
 
-test('a failed save is announced once as a failure', async () => {
-  const { apply } = await loadModule()
-  const registered = []
-  const notices = []
-  const ctx = {
-    effect: (fn) => { fn() },
-    locale: { register: () => () => {}, bind: () => (key) => key },
-    slots: { inject: (_name, fn) => fn(), register: (options) => { registered.push(options); return () => {} } },
-    remote: { workspaceFiles: { readBytes: async () => ({ ok: false, error: { code: 'gateway/internal' } }) } },
-    fileActions: { save: async (source) => { await source.read(new AbortController().signal); return { status: 'requested' } } },
-    contextMenus: { notify: (text, ok) => { notices.push([text, ok]) } },
-  }
-  apply(ctx)
-  const original = console.warn
+test('a failed download stays with its reason until it is retried', async () => {
+  const file = fakeFile(pattern(3))
+  file.fail = () => 'workspace-file/not-found'
+  const { downloads, notices, saves } = await applied({ file })
+  const { warn } = console
   console.warn = () => {}
-  try {
-    await registered[1].inject('s').start('/x/a.zip', new AbortController().signal)
-  } finally { console.warn = original }
-  assert.deepEqual(notices, [['failed', false]])
+  try { await downloads.start('s', '/x/a.zip') } finally { console.warn = warn }
+  assert.deepEqual([downloads.get('s', '/x/a.zip').status, downloads.get('s', '/x/a.zip').reason], ['failed', 'gone'])
+  assert.deepEqual(notices, [['gone', false]])
+  file.fail = () => undefined
+  await downloads.start('s', '/x/a.zip')
+  assert.equal(saves.length, 1)
+})
+
+test('with the transfers card, a slow download is a row that cancel removes, and a fast one only a toast', async () => {
+  const shown = []
+  const feed = { set: (jobs) => { shown.push(jobs) }, dispose: () => {} }
+  const inject = (names, fn) => { assert.deepEqual(names, ['transfers']); fn({ transfers: { feed: () => feed }, effect: (run) => { run() } }) }
+  const file = fakeFile(pattern(2 * MB))
+  const { downloads, saves, notices } = await applied({ file, inject })
+  await downloads.start('s', '/x/fast.zip')
+  assert.ok(shown.every(jobs => jobs.length === 0))
+  assert.deepEqual(notices, [['downloaded', true]])
+  const { readBytes } = file
+  file.fail = () => undefined
+  let release
+  const held = new Promise((done) => { release = done })
+  downloads.dispose()
+  const slow = await applied({ file: { readBytes: async (...args) => { if (args[2].range.offset > 0) await held; return readBytes(...args) } }, inject })
+  const running = slow.downloads.start('s', '/x/slow.zip')
+  await tick(600)
+  const row = shown.at(-1)[0]
+  assert.deepEqual([row.name, row.direction, row.status, row.loaded, row.total], ['slow.zip', 'down', 'running', MB, 2 * MB])
+  row.actions.cancel()
+  release()
+  await running
+  assert.deepEqual(shown.at(-1), [])
+  assert.equal(slow.saves.length, 0)
+  assert.equal(saves.length, 1)
+})
+
+test('the right-click Download of a Session file takes the same road, everything else stays DSH’s', async () => {
+  const file = fakeFile(pattern(40))
+  const { menus, fileActions, native, saves, downloads, dispose } = await applied({ file })
+  assert.deepEqual(menus.file.resolve({ sessionId: 's7', path: 'x/a b.zip' }), [])
+  assert.deepEqual(await fileActions.save({ url: 'http://localhost/api/file?path=%2Fx%2Fa%20b.zip' }, 'download'), { status: 'cancelled' })
+  assert.equal(downloads.get('s7', '/x/a b.zip').status, 'running')
+  await tick(20)
+  assert.equal(saves.at(-1).source.name, 'a b.zip')
+  assert.deepEqual(await fileActions.save({ url: 'https://example.com/api/file?path=%2Fx' }, 'download'), { status: 'requested' })
+  assert.deepEqual(await fileActions.save({ url: 'http://localhost/api/file?path=%2Fx' }, 'saveAs'), { status: 'requested' })
+  dispose()
+  assert.equal(fileActions.save, native)
 })
 
 test('sessionIdOf reads the Session a delivery card names', async () => {
