@@ -1052,19 +1052,33 @@ feature("fileDownload", {
 
     const NS = 'fileDownload'
     const STYLE_ID = 'dsh-file-download-style'
-    const WINDOW_BYTES = 2 * 1024 * 1024
+    const WINDOW_BYTES = 1024 * 1024
+    const LANES = 4
+    const WINDOW_TIMEOUT_MS = 120_000
+    const RETRY_MS = [1000, 3000, 8000]
+    const CARD_AFTER_MS = 500
 
     const en = {
       download: 'Download',
-      downloading: 'Preparing download…',
-      started: 'Download started',
-      failed: 'Could not download the file. Try again.',
+      save: 'Save',
+      downloading: 'Downloading {name}: {percent}%',
+      downloaded: 'Downloaded {name}',
+      reconnecting: 'Reconnecting…',
+      failed: 'Could not download the file',
+      connection: 'The connection was lost',
+      changed: 'The file changed while downloading',
+      gone: 'The file is no longer there',
     }
     const zh = {
       download: '下载',
-      downloading: '正在准备下载…',
-      started: '已开始下载',
-      failed: '无法下载文件，请重试',
+      save: '保存',
+      downloading: '正在下载 {name}：{percent}%',
+      downloaded: '已下载 {name}',
+      reconnecting: '正在重新连接…',
+      failed: '无法下载文件',
+      connection: '连接断开了',
+      changed: '下载时文件有改动',
+      gone: '文件已经不在了',
     }
 
     const MEDIA_TYPES = {
@@ -1092,36 +1106,212 @@ feature("fileDownload", {
       return new URL(`api/file?path=${encodeURIComponent(path)}`, base).href
     }
 
-    function eitherSignal(first, second) {
-      const controller = new AbortController()
-      for (const signal of [first, second]) {
-        if (signal.aborted) controller.abort(signal.reason)
-        else signal.addEventListener('abort', () => { controller.abort(signal.reason) }, { once: true })
-      }
-      return controller.signal
+    function pathOfFileUrl(url) {
+      try {
+        const { origin, pathname, searchParams } = new URL(url)
+        const own = new URL(fileUrl(''))
+        return origin === own.origin && pathname === own.pathname ? searchParams.get('path') ?? '' : ''
+      } catch { return '' }
     }
 
-    async function readWhole(readBytes, sessionId, path, mediaType, signal) {
-      const parts = []
-      let offset = 0
-      let length = WINDOW_BYTES
-      for (;;) {
-        signal.throwIfAborted()
-        const result = await readBytes(sessionId, path, { range: { offset, length } }, signal)
-        if (!result.ok) {
-          const limit = result.error?.code === 'workspace-file/too-large' ? result.error.details?.limit : undefined
-          if (Number.isSafeInteger(limit) && limit > 0 && limit < length) {
-            length = limit
-            continue
-          }
-          throw new Error(`File read failed: ${result.error?.code ?? 'unknown'}`)
-        }
-        const data = result.value.data
-        if (data.byteLength > 0) parts.push(data)
-        offset += data.byteLength
-        if (result.value.eof || data.byteLength === 0) break
+    class DownloadError extends Error {
+      constructor(reason, detail = reason) {
+        super(`Download failed: ${detail}`)
+        this.reason = reason
       }
-      return new Blob(parts, { type: mediaType })
+    }
+
+    function sleep(ms, signal) {
+      return new Promise((resolve, reject) => {
+        const stop = () => { clearTimeout(timer); reject(signal.reason) }
+        const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve() }, ms)
+        signal.addEventListener('abort', stop, { once: true })
+      })
+    }
+
+    async function untilOnline(signal) {
+      while (typeof navigator !== 'undefined' && navigator.onLine === false) await sleep(1000, signal)
+    }
+
+    function createLanes(count) {
+      let free = count
+      const waiting = []
+      return async (run) => {
+        if (free > 0) free -= 1
+        else await new Promise((resolve) => { waiting.push(resolve) })
+        try { return await run() } finally {
+          const next = waiting.shift()
+          if (next === undefined) free += 1
+          else next()
+        }
+      }
+    }
+
+    function createReader({ readBytes, lane = createLanes(LANES), pause = sleep }) {
+      async function readWindow(job, offset, length, signal) {
+        const result = await readBytes(job.sessionId, job.path, { range: { offset, length } }, AbortSignal.any([signal, AbortSignal.timeout(WINDOW_TIMEOUT_MS)]))
+        signal.throwIfAborted()
+        if (result.ok) return result.value
+        const code = result.error?.code ?? 'unknown'
+        const limit = result.error?.details?.limit
+        if (code === 'workspace-file/too-large' && limit > 0 && limit < length) return { limit }
+        if (code === 'workspace-file/not-found') throw new DownloadError('gone', code)
+        if (code.startsWith('workspace-file/')) throw new DownloadError('failed', code)
+        throw new Error(code)
+      }
+
+      async function patientWindow(job, offset, length, signal, onChange) {
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            const value = await readWindow(job, offset, length, signal)
+            if (job.struggling.delete(offset)) onChange()
+            return value
+          } catch (error) {
+            signal.throwIfAborted()
+            if (error instanceof DownloadError) throw error
+            if (attempt === RETRY_MS.length) throw new DownloadError('connection', error.message)
+            job.struggling.add(offset)
+            onChange()
+            await pause(RETRY_MS[attempt], signal)
+            await untilOnline(signal)
+          }
+        }
+      }
+
+      function keep(job, index, { data, version, bytes, eof }) {
+        if (job.version === undefined) Object.assign(job, { version, total: bytes ?? (eof ? data.byteLength : undefined) })
+        const known = job.total !== undefined
+        if (version !== job.version || (known && data.byteLength !== Math.min(job.window, job.total - index * job.window))) throw new DownloadError('changed')
+        job.parts[index] = new Blob([data])
+        job.loaded += data.byteLength
+        if (!known && eof) job.total = job.loaded
+      }
+
+      async function first(job, signal, onChange) {
+        const value = await lane(() => patientWindow(job, 0, job.window, signal, onChange))
+        if (value.limit === undefined) return keep(job, 0, value)
+        job.window = value.limit
+        return first(job, signal, onChange)
+      }
+
+      return async function read(job, outer, onChange) {
+        const stop = new AbortController()
+        const signal = AbortSignal.any([outer, stop.signal])
+        job.struggling = new Set()
+        try {
+          if (job.version === undefined) await first(job, signal, onChange)
+          onChange()
+          while (job.total === undefined) {
+            keep(job, job.parts.length, await lane(() => patientWindow(job, job.loaded, job.window, signal, onChange)))
+            onChange()
+          }
+          const missing = Array.from({ length: Math.ceil(job.total / job.window) }, (_, index) => index).filter(index => job.parts[index] === undefined)
+          const next = missing.values()
+          await Promise.all(Array.from({ length: LANES }, async () => {
+            for (const index of next) {
+              keep(job, index, await lane(() => patientWindow(job, index * job.window, job.window, signal, onChange)))
+              onChange()
+            }
+          }))
+          return new Blob(job.parts, { type: job.mediaType })
+        } catch (error) {
+          stop.abort(error)
+          throw error
+        }
+      }
+    }
+
+    const blank = () => ({ window: WINDOW_BYTES, total: undefined, version: undefined, loaded: 0, parts: [], struggling: new Set() })
+
+    function createDownloads({ readBytes, handOver, onDone, onFailed }) {
+      const read = createReader({ readBytes })
+      const jobs = new Map()
+      const listeners = new Set()
+      const keyOf = (sessionId, path) => `${sessionId}\n${path}`
+      const publish = () => { for (const listener of listeners) listener() }
+
+      const remove = (job) => {
+        job.controller.abort()
+        clearTimeout(job.timer)
+        if (jobs.get(job.key) === job) jobs.delete(job.key)
+        publish()
+      }
+
+      const finish = (job) => {
+        job.status = 'done'
+        publish()
+        onDone(job)
+        remove(job)
+      }
+
+      async function save(job) {
+        const { signal } = job.controller
+        const outcome = await handOver(job)
+        if (signal.aborted) return
+        if (outcome === 'done') finish(job)
+        else if (outcome === 'cancelled') remove(job)
+        else {
+          Object.assign(job, { status: 'ready', shown: true })
+          publish()
+        }
+      }
+
+      async function run(job) {
+        job.controller = new AbortController()
+        const { signal } = job.controller
+        job.status = 'running'
+        job.timer = setTimeout(() => { job.shown = true; publish() }, CARD_AFTER_MS)
+        publish()
+        try {
+          job.blob ??= await read(job, signal, publish)
+          job.parts = []
+          await save(job)
+        } catch (error) {
+          if (signal.aborted) return
+          console.warn('dsh-file-download:', error)
+          const reason = error instanceof DownloadError ? error.reason : 'failed'
+          if (reason === 'changed') Object.assign(job, blank())
+          Object.assign(job, { status: 'failed', reason, shown: true })
+          publish()
+          onFailed(job)
+        } finally {
+          clearTimeout(job.timer)
+        }
+      }
+
+      return {
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        get: (sessionId, path) => jobs.get(keyOf(sessionId, path)),
+        list: () => [...jobs.values()],
+        start(sessionId, path) {
+          const key = keyOf(sessionId, path)
+          const name = basenameOf(path)
+          const job = jobs.get(key) ?? { key, sessionId, path, name, mediaType: mediaTypeOf(name), shown: false, ...blank() }
+          jobs.set(key, job)
+          if (job.status === 'ready') return save(job)
+          return job.status === 'running' ? undefined : run(job)
+        },
+        remove,
+        dispose() { for (const job of [...jobs.values()]) remove(job) },
+      }
+    }
+
+    const isAppleTouch = () => /iPhone|iPad|iPod/u.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1)
+
+    async function share({ blob, name, mediaType }) {
+      const files = [new File([blob], name, { type: mediaType || 'application/octet-stream' })]
+      if (navigator.canShare?.({ files }) !== true) return undefined
+      if (navigator.userActivation?.isActive === false) return 'ready'
+      try {
+        await navigator.share({ files })
+        return 'done'
+      } catch (error) {
+        if (error.name === 'AbortError' || error.name === 'NotAllowedError') return 'ready'
+        throw error
+      }
     }
 
     function sessionIdOf(actionUrl) {
@@ -1137,15 +1327,23 @@ feature("fileDownload", {
     const CSS = `
 .dsh-fd-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
   padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
-.dsh-fd-icon:hover:not(:disabled) { background: var(--dsw-alias-button-ghost-bg-hover, rgba(127, 127, 127, 0.14)); }
-.dsh-fd-icon:disabled { opacity: 0.5; cursor: default; }
 .dsh-fd-icon svg { width: 16px; height: 16px; }
-.dsh-fd-card { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 8px;
-  border: 0.5px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.3)); background: transparent; color: inherit;
-  font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; white-space: nowrap; }
-.dsh-fd-card:hover:not(:disabled) { background: var(--dsw-alias-button-ghost-bg-hover, rgba(127, 127, 127, 0.14)); }
-.dsh-fd-card:disabled { opacity: 0.5; cursor: default; }
+.dsh-fd-card { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
+  gap: 4px; height: 28px; padding: 0 10px; border-radius: 8px;
+  border: 0.5px solid var(--dsw-alias-border-l1); background: transparent; color: inherit;
+  font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; white-space: nowrap;
+  -webkit-user-select: none; user-select: none; }
 .dsh-fd-card svg { width: 14px; height: 14px; }
+.dsh-fd-label { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; }
+.dsh-fd-label > * { grid-area: 1 / 1; }
+.dsh-fd-label > [aria-hidden] { visibility: hidden; }
+.dsh-fd-fill { position: absolute; inset: 0; transform-origin: left; transition: transform 0.4s ease-out; pointer-events: none;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent); }
+.dsh-fd-ring { transform: rotate(-90deg); fill: none; stroke-width: 2; stroke: var(--dsw-alias-border-l2); }
+.dsh-fd-ring circle + circle { stroke: var(--dsw-alias-state-business-primary); stroke-linecap: round; transition: stroke-dasharray 0.4s ease-out; }
+.dsh-fd-icon:disabled, .dsh-fd-card:disabled { cursor: default; }
+@media (hover: hover) { .dsh-fd-icon:hover:not(:disabled), .dsh-fd-card:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); } }
+@media (prefers-reduced-motion: reduce) { .dsh-fd-fill, .dsh-fd-ring circle { transition: none; } }
 `
 
     function installStyle() {
@@ -1157,65 +1355,62 @@ feature("fileDownload", {
       return () => { style.remove() }
     }
 
-    function useDownload(props) {
-      const [busy, setBusy] = React.useState(false)
-      const running = React.useRef(null)
-      React.useEffect(() => () => { running.current?.abort() }, [])
-      const onClick = React.useCallback(() => {
-        if (running.current !== null) return
-        const controller = new AbortController()
-        running.current = controller
-        setBusy(true)
-        void props.start(props.absolutePath, controller.signal).finally(() => {
-          if (running.current === controller) running.current = null
-          if (!controller.signal.aborted) setBusy(false)
-        })
-      }, [props.absolutePath, props.start])
-      return { busy, onClick }
+    const percentOf = job => (job.total > 0 ? Math.floor((job.loaded / job.total) * 100) : 0)
+    const fill = (text, vars) => text.replace(/\{(\w+)\}/gu, (_, key) => vars[key])
+
+    function useDownload({ downloads, t }, sessionId, path) {
+      const state = React.useSyncExternalStore(downloads.subscribe, () => {
+        const job = downloads.get(sessionId, path)
+        return job === undefined ? '' : `${job.status} ${percentOf(job)}`
+      })
+      const [status, percent] = state.split(' ')
+      const busy = status === 'running'
+      return {
+        busy,
+        percent: Number(percent),
+        word: busy ? `${percent}%` : t(status === 'ready' ? 'save' : 'download'),
+        label: busy ? fill(t('downloading'), { name: basenameOf(path), percent }) : t(status === 'ready' ? 'save' : 'download'),
+        onClick: () => { if (path !== '') void downloads.start(sessionId, path) },
+      }
+    }
+
+    function ProgressRing({ percent }) {
+      return React.createElement('svg', { width: 16, height: 16, viewBox: '0 0 16 16', className: 'dsh-fd-ring', 'aria-hidden': true },
+        React.createElement('circle', { cx: 8, cy: 8, r: 6 }),
+        React.createElement('circle', { cx: 8, cy: 8, r: 6, pathLength: 100, strokeDasharray: `${Math.max(2, percent)} 100` }))
     }
 
     function HeaderDownload(props) {
-      const { busy, onClick } = useDownload(props)
+      const { busy, percent, label, onClick } = useDownload(props, props.sessionId, props.absolutePath ?? '')
       if (typeof props.absolutePath !== 'string') return null
-      const label = busy ? props.t('downloading') : props.t('download')
       return React.createElement(Tooltip, { portal: true, label, side: 'bottom', delayMs: 500 },
         React.createElement('button', {
           type: 'button', className: 'dsh-fd-icon', disabled: busy, 'aria-label': label,
           'data-file-download': 'header', onClick,
-        }, React.createElement(IconDownloadOutlineRegular, null)))
+        }, busy ? React.createElement(ProgressRing, { percent }) : React.createElement(IconDownloadOutlineRegular, null)))
     }
 
     function EmptyDownload(props) {
-      const { busy, onClick } = useDownload(props)
+      const { busy, percent, word, label, onClick } = useDownload(props, props.sessionId, props.absolutePath ?? '')
       if (typeof props.absolutePath !== 'string') return null
       return React.createElement(Button, {
-        variant: 'outline', disabled: busy, 'data-file-download': 'empty', onClick,
-        icon: React.createElement(IconDownloadOutlineRegular, null),
-      }, busy ? props.t('downloading') : props.t('download'))
+        variant: 'outline', disabled: busy, 'aria-label': label, 'data-file-download': 'empty', onClick,
+        icon: busy ? React.createElement(ProgressRing, { percent }) : React.createElement(IconDownloadOutlineRegular, null),
+      }, word)
     }
 
     function CardDownload(props) {
       const anchor = React.useRef(null)
-      const [busy, setBusy] = React.useState(false)
-      const running = React.useRef(null)
-      React.useEffect(() => () => { running.current?.abort() }, [])
-      const onClick = React.useCallback(() => {
-        if (running.current !== null) return
-        const path = cardPathOf(anchor.current)
-        if (path === '') return
-        const controller = new AbortController()
-        running.current = controller
-        setBusy(true)
-        void props.start(sessionIdOf(props.actionUrl), path, controller.signal).finally(() => {
-          if (running.current === controller) running.current = null
-          if (!controller.signal.aborted) setBusy(false)
-        })
-      }, [props.actionUrl, props.start])
-      const label = busy ? props.t('downloading') : props.t('download')
+      const [path, setPath] = React.useState('')
+      React.useLayoutEffect(() => { setPath(cardPathOf(anchor.current)) })
+      const { busy, percent, word, label, onClick } = useDownload(props, sessionIdOf(props.actionUrl), path)
       return React.createElement('button', {
         ref: anchor, type: 'button', className: 'dsh-fd-card', disabled: busy, 'aria-label': label,
         'data-file-download': 'card', onClick,
-      }, React.createElement(IconDownloadOutlineRegular, null), props.t('download'))
+      }, busy && React.createElement('span', { className: 'dsh-fd-fill', style: { transform: `scaleX(${percent / 100})` } }),
+      React.createElement(IconDownloadOutlineRegular, null),
+      React.createElement('span', { className: 'dsh-fd-label' },
+        React.createElement('span', { 'aria-hidden': true }, props.t('download')), React.createElement('span', null, word)))
     }
 
     const inject = ['slots', 'locale', 'fileActions', 'contextMenus', 'remote', 'remote.workspaceFiles']
@@ -1224,35 +1419,78 @@ feature("fileDownload", {
       ctx.effect(installStyle, 'file-download: style')
       ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'file-download: dictionaries')
       const t = ctx.locale.bind(NS)
-      const download = async (sessionId, absolutePath, signal) => {
-        const name = basenameOf(absolutePath)
-        const mediaType = mediaTypeOf(name)
-        try {
-          const result = await ctx.fileActions.save({
-            url: fileUrl(absolutePath), name, mediaType,
-            read: (readSignal) => readWhole(
-              (...args) => ctx.remote.workspaceFiles.readBytes(...args), sessionId, absolutePath, mediaType,
-              eitherSignal(signal, readSignal)),
-          }, 'download')
-          if (result.status !== 'cancelled') ctx.contextMenus.notify(t('started'), true)
-        } catch (error) {
-          if (signal.aborted) return
-          console.warn('dsh-file-download:', error)
-          ctx.contextMenus.notify(t('failed'), false)
+      const { fileActions } = ctx
+      const saveNatively = fileActions.save.bind(fileActions)
+      let feed = null
+
+      const downloads = createDownloads({
+        readBytes: (...args) => ctx.remote.workspaceFiles.readBytes(...args),
+        async handOver(job) {
+          const shared = isAppleTouch() ? await share(job) : undefined
+          if (shared !== undefined) return shared
+          const { path, name, mediaType, blob } = job
+          const { status } = await saveNatively({ url: fileUrl(path), name, mediaType, read: async () => blob }, 'download')
+          return status === 'cancelled' ? 'cancelled' : 'done'
+        },
+        onDone(job) { if (feed === null || !job.shown) ctx.contextMenus.notify(fill(t('downloaded'), { name: job.name }), true) },
+        onFailed(job) { if (feed === null) ctx.contextMenus.notify(t(job.reason), false) },
+      })
+
+      const transferOf = (job) => {
+        const again = () => { void downloads.start(job.sessionId, job.path) }
+        const stop = () => { downloads.remove(job) }
+        return {
+          key: job.key, name: job.name, direction: 'down', status: job.status, loaded: job.loaded, total: job.total, lostOnLeave: true,
+          note: job.status === 'failed' ? t(job.reason) : job.struggling.size > 0 ? t('reconnecting') : undefined,
+          actions: { cancel: stop, dismiss: stop, retry: again, save: again },
         }
       }
-      const injected = (sessionId) => ({ start: (absolutePath, signal) => download(sessionId, absolutePath, signal) })
+
+      ctx.effect(() => () => { downloads.dispose() }, 'file-download: downloads')
+      ctx.inject(['transfers'], (scope) => {
+        scope.effect(() => {
+          feed = scope.transfers.feed()
+          const show = () => { feed.set(downloads.list().filter(job => job.shown).map(transferOf)) }
+          show()
+          const unsubscribe = downloads.subscribe(show)
+          return () => {
+            unsubscribe()
+            feed.dispose()
+            feed = null
+          }
+        }, 'file-download: transfers card')
+      })
+
+      let menuSession = ''
+      for (const target of ['file', 'image']) {
+        ctx.effect(() => ctx.contextMenus.register({
+          id: `file-download.${target}`, target, order: 0,
+          resolve({ sessionId }) {
+            menuSession = sessionId ?? ''
+            return []
+          },
+        }), `file-download: ${target} menu`)
+      }
+      ctx.effect(() => {
+        fileActions.save = (source, mode) => {
+          const path = mode === 'download' && menuSession !== '' ? pathOfFileUrl(source.url) : ''
+          if (path === '') return saveNatively(source, mode)
+          void downloads.start(menuSession, path)
+          return Promise.resolve({ status: 'cancelled' })
+        }
+        return () => { delete fileActions.save }
+      }, 'file-download: menu Download')
+
       for (const [name, component] of [
         ['sidebar.right.tab.document.actions', HeaderDownload],
         ['sidebar.right.tab.document.unpreviewable', EmptyDownload],
       ]) {
         ctx.effect(() => ctx.slots.inject(name, () => ctx.slots.register({
-          name, id: 'file-download', order: 100, locale: NS, inject: injected,
+          name, id: 'file-download', order: 100, locale: NS, inject: sessionId => ({ downloads, sessionId }),
         }, component)), `file-download: ${name}`)
       }
       ctx.effect(() => ctx.slots.inject('deliverables.file.actions', () => ctx.slots.register({
-        name: 'deliverables.file.actions', id: 'file-download', order: 100, locale: NS,
-        inject: () => ({ start: download }),
+        name: 'deliverables.file.actions', id: 'file-download', order: 100, locale: NS, inject: () => ({ downloads }),
       }, CardDownload)), 'file-download: deliverables.file.actions')
     }
 
@@ -1262,7 +1500,9 @@ feature("fileDownload", {
     exports.sessionIdOf = sessionIdOf
     exports.cardPathOf = cardPathOf
     exports.mediaTypeOf = mediaTypeOf
-    exports.readWhole = readWhole
+    exports.pathOfFileUrl = pathOfFileUrl
+    exports.createReader = createReader
+    exports.createDownloads = createDownloads
     return module.exports
   },
 })
