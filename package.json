@@ -1,7 +1,7 @@
 {
   "name": "@soffits/dsh-web-tweaks",
-  "version": "0.6.0",
-  "description": "Small fixes and additions for the DeepSeek Harness Web UI in one plugin, each with its own switch: your own CSS and phone layout fixes, a resizable sidebar split, a download button on file cards and in the file preview, a model label for subagent sessions, scheduled-job replies of just [SILENT] hidden, and model picks that stay in their own session.",
+  "version": "0.7.0",
+  "description": "Small fixes and additions for the DeepSeek Harness Web UI in one plugin, each with its own switch: your own CSS and phone layout fixes, a resizable sidebar split, a download button on file cards and in the file preview, scheduled-job replies of just [SILENT] hidden, and model picks that stay in their own session.",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -35,8 +35,6 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-file-actions",
         "@deepseek-ai/dsh-client-ui-context-menu",
         "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",

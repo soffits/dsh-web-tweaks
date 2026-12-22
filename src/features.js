@@ -14,11 +14,6 @@ export const FEATURES = Object.freeze({
     browser: true,
     description: 'Show a Download button in the document preview (header and the "can\'t preview" state), so phones can download Session files.',
   },
-  subagentModel: {
-    folder: 'subagent-model',
-    browser: true,
-    description: 'Show which model and reasoning effort a subagent session runs, as a read-only label in its composer.',
-  },
   silentReply: {
     folder: 'silent-reply',
     browser: true,

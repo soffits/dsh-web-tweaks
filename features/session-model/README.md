@@ -6,7 +6,7 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin tha
 
 Out of the box, every pick in the Web UI's model picker is also saved as the default for new sessions (`agentDefaultModel.saveSelection` rewrites the `agent-default-model` row of the profile). Switching one chat to a smaller model for a quick job then quietly moves every session opened afterwards to that model too.
 
-With this plugin loaded, the picker changes only the session it is in. The default for new sessions is whatever the profile's `agent-default-model` row says, and it changes only where that row is edited: the profile patch or the Settings page.
+With this plugin loaded, the picker changes only the session it is in. The default for new sessions is whatever the profile's `agent-default-model` row says, and it changes only where that row is edited, in the profile patch.
 
 ## How it works
 

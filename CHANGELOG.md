@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- The subagent model label (`subagentModel`) is gone: DSH 0.3 shows a subagent session's model in the composer itself, so the label showed it twice. A `subagentModel` key left in the row's config is ignored.
+- `sessionModel`: the README no longer says the default model can be set on the Settings page; DSH 0.3 has no such control, so it is set in the profile's `agent-default-model` row.
+
 ## 0.6.0
 
 - Live HTML preview: hover survives updates. With the mouse resting over the page, each new version receives a `pointermove` at the same point before it shows, so a chart's hover readout stays up while the data changes underneath; once the pointer leaves the preview, new versions get none. Only `pointermove` is replayed, never a press or click.
