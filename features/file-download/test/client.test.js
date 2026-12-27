@@ -24,7 +24,7 @@ const tick = (ms = 0) => new Promise(done => setTimeout(done, ms))
 
 function fakeFile(bytes, { cap = 2 * MB, sized = true } = {}) {
   const file = { bytes, version: 'v1', calls: [], running: 0, most: 0, fail: () => undefined }
-  file.readBytes = async (sessionId, path, { range: { offset, length } }, signal) => {
+  file.readBytes = async (sessionId, { path }, { range: { offset, length } }, signal) => {
     file.calls.push({ sessionId, path, offset, length })
     file.running += 1
     file.most = Math.max(file.most, file.running)
@@ -43,7 +43,7 @@ function fakeFile(bytes, { cap = 2 * MB, sized = true } = {}) {
 test('registers under its own id with the services it uses', async () => {
   const { apply, inject } = await loadModule()
   assert.equal(typeof apply, 'function')
-  assert.deepEqual(inject, ['slots', 'locale', 'fileActions', 'contextMenus', 'remote', 'remote.workspaceFiles'])
+  assert.deepEqual(inject, ['slots', 'locale', 'fileActions', 'contextMenus', 'remote', 'remote.workspaceFiles', 'typert'])
 })
 
 test('basenameOf handles POSIX and Windows paths', async () => {
@@ -154,6 +154,7 @@ async function applied({ file, inject = () => {}, save = async () => ({ status: 
     locale: { register: () => () => {}, bind: () => key => key },
     slots: { inject: (_name, fn) => fn(), register: (options) => { slots[options.name] = options; return () => {} } },
     remote: { workspaceFiles: { readBytes: file.readBytes } },
+    typert: { remotes: { get: () => ({ parameters: [{ name: 'location' }] }) } },
     fileActions,
     contextMenus: { notify: (text, ok) => { notices.push([text, ok]) }, register: (entry) => { menus[entry.target] = entry; return () => {} } },
   })
@@ -232,6 +233,26 @@ test('the right-click Download of a Session file takes the same road, everything
   assert.deepEqual(await fileActions.save({ url: 'http://localhost/api/file?path=%2Fx' }, 'saveAs'), { status: 'requested' })
   dispose()
   assert.equal(fileActions.save, native)
+})
+
+test('a file on another host keeps its host, and its right-click Download stays DSH’s', async () => {
+  const calls = []
+  const file = fakeFile(pattern(3))
+  const { downloads, menus, fileActions } = await applied({ file: { readBytes: (...args) => { calls.push(args[1]); return file.readBytes(...args) } } })
+  await downloads.start('s', '/x/a.zip', 'builder')
+  assert.deepEqual(calls, [{ path: '/x/a.zip', hostId: 'builder' }])
+  menus.file.resolve({ sessionId: 's', path: '/x/a.zip', hostId: 'builder' })
+  assert.deepEqual(await fileActions.save({ url: 'http://localhost/api/file?path=%2Fx%2Fa.zip' }, 'download'), { status: 'requested' })
+})
+
+test('fileReader passes the file the way this DSH declares it', async () => {
+  const { fileReader } = await loadModule()
+  const sent = parameter => fileReader({
+    remote: { workspaceFiles: { readBytes: (_session, file) => file } },
+    typert: { remotes: { get: () => ({ parameters: [{ name: 'workspaceFileScope' }, { name: parameter }] }) } },
+  })('s', { path: '/a' }, {})
+  assert.equal(sent('path'), '/a')
+  assert.deepEqual(sent('location'), { path: '/a' })
 })
 
 test('sessionIdOf reads the Session a delivery card names', async () => {

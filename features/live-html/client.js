@@ -48,6 +48,16 @@ window.__ModuleLoader__.load({
       return views.get(tabId) ?? { x: 0, y: 0, hash: '', pointer: AWAY }
     }
 
+    const READ_BYTES = 'workspaceFiles/readBytes'
+
+    function fileReader({ remote, typert }) {
+      return (sessionId, { path, hostId }, options, signal) => {
+        const byLocation = typert.remotes.get(READ_BYTES)?.parameters.some(({ name }) => name === 'location')
+        const file = byLocation ? { path, ...(hostId === undefined ? {} : { hostId }) } : path
+        return remote.workspaceFiles.readBytes(sessionId, file, options, signal)
+      }
+    }
+
     function fileOf(address) {
       if (!address.startsWith(FILE_PREFIX)) throw new Error(`live-html: not a file address "${address}"`)
       const end = address.search(/[?#]/u)
@@ -55,13 +65,15 @@ window.__ModuleLoader__.load({
       if (scope !== 'session' || id === undefined || id === '' || segments.length === 0) {
         throw new Error(`live-html: not a session file address "${address}"`)
       }
-      return { sessionId: decodeURIComponent(id), path: segments.map(decodeURIComponent).join('/') }
+      const hostId = new URLSearchParams(end === -1 ? '' : address.slice(end).replace(/#.*$/u, '')).get('host') ?? undefined
+      return { sessionId: decodeURIComponent(id), path: segments.map(decodeURIComponent).join('/'), ...(hostId === undefined ? {} : { hostId }) }
     }
 
-    function fileAddress(sessionId, path) {
+    function fileAddress({ sessionId, hostId }, path) {
       const encode = segment => encodeURIComponent(segment).replace(/%3A/giu, ':')
       const normalized = path.replace(/\\/gu, '/').replace(/^(?:\.\/)+/u, '')
-      return `${FILE_PREFIX}session/${encode(sessionId)}/${normalized.split('/').map(encode).join('/')}`
+      const query = hostId === undefined ? '' : `?host=${encodeURIComponent(hostId)}`
+      return `${FILE_PREFIX}session/${encode(sessionId)}/${normalized.split('/').map(encode).join('/')}${query}`
     }
 
     function relativeReference(reference) {
@@ -237,13 +249,13 @@ addEventListener('message',event=>{
         let url
         void (async () => {
           const file = fileOf(resourceAddress)
-          const result = await read(file.sessionId, file.path, {}, signal)
+          const result = await read(file.sessionId, file, {}, signal)
           if (!result.ok) throw new Error(result.error.message)
           const resources = new Set()
           const readRelative = async (path, readSignal) => {
-            const related = await read(file.sessionId, path, { baseFile: file.path }, readSignal)
+            const related = await read(file.sessionId, { ...file, path }, { baseFile: file.path }, readSignal)
             const at = related.ok ? related.value.absolutePath : related.error.details?.path
-            if (typeof at === 'string') resources.add(fileAddress(file.sessionId, at))
+            if (typeof at === 'string') resources.add(fileAddress(file, at))
             if (!related.ok) throw new Error(related.error.message)
             return related.value.data
           }
@@ -356,12 +368,12 @@ addEventListener('message',event=>{
       }
     }
 
-    const inject = ['slots', 'locale', 'documentPreviews', 'configForms', 'remote', 'remote.workspaceFiles']
+    const inject = ['slots', 'locale', 'documentPreviews', 'configForms', 'remote', 'remote.workspaceFiles', 'typert']
 
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'live-html: dictionaries')
       const t = ctx.locale.bind(NS)
-      const read = (...args) => ctx.remote.workspaceFiles.readBytes(...args)
+      const read = fileReader(ctx)
       ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
         name: 'sidebar.right.tab.document', key: BODY_ID, locale: NS, inject: () => ({ read }),
       }, LiveHtmlBody)), 'live-html: body')
@@ -371,6 +383,7 @@ addEventListener('message',event=>{
 
     exports.apply = apply
     exports.inject = inject
+    exports.fileReader = fileReader
     exports.fileOf = fileOf
     exports.fileAddress = fileAddress
     exports.relativeReference = relativeReference
