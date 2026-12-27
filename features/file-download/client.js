@@ -79,6 +79,16 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const READ_BYTES = 'workspaceFiles/readBytes'
+
+    function fileReader({ remote, typert }) {
+      return (sessionId, { path, hostId }, options, signal) => {
+        const byLocation = typert.remotes.get(READ_BYTES)?.parameters.some(({ name }) => name === 'location')
+        const file = byLocation ? { path, ...(hostId === undefined ? {} : { hostId }) } : path
+        return remote.workspaceFiles.readBytes(sessionId, file, options, signal)
+      }
+    }
+
     function sleep(ms, signal) {
       return new Promise((resolve, reject) => {
         const stop = () => { clearTimeout(timer); reject(signal.reason) }
@@ -107,7 +117,7 @@ window.__ModuleLoader__.load({
 
     function createReader({ readBytes, lane = createLanes(LANES), pause = sleep }) {
       async function readWindow(job, offset, length, signal) {
-        const result = await readBytes(job.sessionId, job.path, { range: { offset, length } }, AbortSignal.any([signal, AbortSignal.timeout(WINDOW_TIMEOUT_MS)]))
+        const result = await readBytes(job.sessionId, { path: job.path, hostId: job.hostId }, { range: { offset, length } }, AbortSignal.any([signal, AbortSignal.timeout(WINDOW_TIMEOUT_MS)]))
         signal.throwIfAborted()
         if (result.ok) return result.value
         const code = result.error?.code ?? 'unknown'
@@ -185,7 +195,7 @@ window.__ModuleLoader__.load({
       const read = createReader({ readBytes })
       const jobs = new Map()
       const listeners = new Set()
-      const keyOf = (sessionId, path) => `${sessionId}\n${path}`
+      const keyOf = (sessionId, path, hostId = '') => `${sessionId}\n${hostId}\n${path}`
       const publish = () => { for (const listener of listeners) listener() }
 
       const remove = (job) => {
@@ -242,12 +252,12 @@ window.__ModuleLoader__.load({
           listeners.add(listener)
           return () => { listeners.delete(listener) }
         },
-        get: (sessionId, path) => jobs.get(keyOf(sessionId, path)),
+        get: (...file) => jobs.get(keyOf(...file)),
         list: () => [...jobs.values()],
-        start(sessionId, path) {
-          const key = keyOf(sessionId, path)
+        start(sessionId, path, hostId) {
+          const key = keyOf(sessionId, path, hostId)
           const name = basenameOf(path)
-          const job = jobs.get(key) ?? { key, sessionId, path, name, mediaType: mediaTypeOf(name), shown: false, ...blank() }
+          const job = jobs.get(key) ?? { key, sessionId, path, hostId, name, mediaType: mediaTypeOf(name), shown: false, ...blank() }
           jobs.set(key, job)
           if (job.status === 'ready') return save(job)
           return job.status === 'running' ? undefined : run(job)
@@ -284,10 +294,10 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .dsh-fd-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
-  padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+  margin-inline-start: 4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .dsh-fd-icon svg { width: 16px; height: 16px; }
 .dsh-fd-card { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
-  gap: 4px; height: 28px; padding: 0 10px; border-radius: 8px;
+  gap: 4px; height: 28px; margin-inline-start: 8px; padding: 0 10px; border-radius: 8px;
   border: 0.5px solid var(--dsw-alias-border-l1); background: transparent; color: inherit;
   font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; white-space: nowrap;
   -webkit-user-select: none; user-select: none; }
@@ -316,9 +326,9 @@ window.__ModuleLoader__.load({
     const percentOf = job => (job.total > 0 ? Math.floor((job.loaded / job.total) * 100) : 0)
     const fill = (text, vars) => text.replace(/\{(\w+)\}/gu, (_, key) => vars[key])
 
-    function useDownload({ downloads, t }, sessionId, path) {
+    function useDownload({ downloads, hostId, t }, sessionId, path) {
       const state = React.useSyncExternalStore(downloads.subscribe, () => {
-        const job = downloads.get(sessionId, path)
+        const job = downloads.get(sessionId, path, hostId)
         return job === undefined ? '' : `${job.status} ${percentOf(job)}`
       })
       const [status, percent] = state.split(' ')
@@ -328,7 +338,7 @@ window.__ModuleLoader__.load({
         percent: Number(percent),
         word: busy ? `${percent}%` : t(status === 'ready' ? 'save' : 'download'),
         label: busy ? fill(t('downloading'), { name: basenameOf(path), percent }) : t(status === 'ready' ? 'save' : 'download'),
-        onClick: () => { if (path !== '') void downloads.start(sessionId, path) },
+        onClick: () => { if (path !== '') void downloads.start(sessionId, path, hostId) },
       }
     }
 
@@ -371,7 +381,7 @@ window.__ModuleLoader__.load({
         React.createElement('span', { 'aria-hidden': true }, props.t('download')), React.createElement('span', null, word)))
     }
 
-    const inject = ['slots', 'locale', 'fileActions', 'contextMenus', 'remote', 'remote.workspaceFiles']
+    const inject = ['slots', 'locale', 'fileActions', 'contextMenus', 'remote', 'remote.workspaceFiles', 'typert']
 
     function apply(ctx) {
       ctx.effect(installStyle, 'file-download: style')
@@ -382,7 +392,7 @@ window.__ModuleLoader__.load({
       let feed = null
 
       const downloads = createDownloads({
-        readBytes: (...args) => ctx.remote.workspaceFiles.readBytes(...args),
+        readBytes: fileReader(ctx),
         async handOver(job) {
           const shared = isAppleTouch() ? await share(job) : undefined
           if (shared !== undefined) return shared
@@ -395,7 +405,7 @@ window.__ModuleLoader__.load({
       })
 
       const transferOf = (job) => {
-        const again = () => { void downloads.start(job.sessionId, job.path) }
+        const again = () => { void downloads.start(job.sessionId, job.path, job.hostId) }
         const stop = () => { downloads.remove(job) }
         return {
           key: job.key, name: job.name, direction: 'down', status: job.status, loaded: job.loaded, total: job.total, lostOnLeave: true,
@@ -423,8 +433,8 @@ window.__ModuleLoader__.load({
       for (const target of ['file', 'image']) {
         ctx.effect(() => ctx.contextMenus.register({
           id: `file-download.${target}`, target, order: 0,
-          resolve({ sessionId }) {
-            menuSession = sessionId ?? ''
+          resolve({ sessionId, hostId }) {
+            menuSession = hostId === undefined ? sessionId ?? '' : ''
             return []
           },
         }), `file-download: ${target} menu`)
@@ -459,6 +469,7 @@ window.__ModuleLoader__.load({
     exports.cardPathOf = cardPathOf
     exports.mediaTypeOf = mediaTypeOf
     exports.pathOfFileUrl = pathOfFileUrl
+    exports.fileReader = fileReader
     exports.createReader = createReader
     exports.createDownloads = createDownloads
     return module.exports

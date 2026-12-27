@@ -20,3 +20,6 @@
 - Rare: while DSH cannot be reached, every touch a few seconds apart tries the stylesheet again and adds one to `unsent`.
 - Not explained: on an iOS home-screen app, some freshly loaded pages fetched the stylesheet and then sent neither a report nor the question about the revision, while a reload a quarter of an hour later did both; not reproduced in desktop WebKit. The stylesheet lines and `unsent` are there to tell which step is missing the next time.
 
+### Files on another host
+
+- A presented file carries no host in DSH's event, so the card's Download button always reads from this machine. In a session that lives only on another host it cannot work; the preview's button and DSH's own menu know the host.

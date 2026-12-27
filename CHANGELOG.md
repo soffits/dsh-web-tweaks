@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- Runs on DSH 0.4 as well as 0.2.2 and 0.3: `engines.dsh` now ends below 0.5.0. DSH 0.4 takes a file as a location on a host instead of a bare path; File download and Live HTML preview ask in the form the running DSH declares. Checked on 0.4.0-rc.1.
+- File download and Live HTML preview keep the host of a file that lives on another execution host. The right-click Download of such a file stays DSH's own.
+- File download: the button keeps a small distance from DSH's own open button next to it.
+
 ## 0.8.0
 
 - File download: you can see it. The button shows the percentage from the first click, and a card in the corner shows progress, time left, cancel and retry, then whether it finished. The card is `ctx.transfers` of [@soffits/dsh-plugin-sdk](https://github.com/soffits/dsh-plugin-sdk) 0.5.0 or later, which has to be installed in the profile; without it the button and the end notice still work.

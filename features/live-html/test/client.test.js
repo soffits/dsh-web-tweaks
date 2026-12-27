@@ -28,7 +28,7 @@ function observable(value) {
 test('registers under its own id with the services it uses', async () => {
   const { apply, inject } = await loadModule()
   assert.equal(typeof apply, 'function')
-  assert.deepEqual(inject, ['slots', 'locale', 'documentPreviews', 'configForms', 'remote', 'remote.workspaceFiles'])
+  assert.deepEqual(inject, ['slots', 'locale', 'documentPreviews', 'configForms', 'remote', 'remote.workspaceFiles', 'typert'])
 })
 
 test('the definition takes HTML ahead of the builtin and owns its loading', async () => {
@@ -52,7 +52,8 @@ test('fileOf reads session file addresses, absolute and relative', async () => {
 test('fileAddress round-trips through fileOf', async () => {
   const { fileAddress, fileOf } = await loadModule()
   for (const path of ['/home/a/x y/z.js', 'rel/a:b.css', 'C:/Users/a/b.js']) {
-    assert.deepEqual(fileOf(fileAddress('sess', path)), { sessionId: 'sess', path })
+    assert.deepEqual(fileOf(fileAddress({ sessionId: 'sess' }, path)), { sessionId: 'sess', path })
+    assert.deepEqual(fileOf(fileAddress({ sessionId: 'sess', hostId: 'a b' }, path)), { sessionId: 'sess', path, hostId: 'a b' })
   }
 })
 

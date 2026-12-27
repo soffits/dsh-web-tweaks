@@ -13,3 +13,4 @@ Each feature's own decisions are in `features/<folder>/docs/decisions.md`; these
 ## DSH versions
 
 - One release runs on DSH 0.2.2 and 0.3: a route uses the Peer DSH 0.3 passes to the handler and asks `connection.admit` only where DSH still has `connection.requestRejection` (0.2), the one signal that tells the two connection APIs apart.
+- The same release runs on 0.4, where `workspaceFiles.readBytes` takes `{ path, hostId }` instead of a path. The page reads which one from the method's declared parameters (`ctx.typert.remotes`), so nothing depends on a version number.
