@@ -2008,7 +2008,7 @@ feature("sessionModel", {
     const STYLE_ID = 'dsh-session-model-style'
 
     const en = {
-      current: 'Default',
+      current: 'Default model',
       set: 'Set as default',
       currentLabel: 'New chats start on {current}',
       setLabel: 'Start new chats on {model}',
@@ -2016,7 +2016,7 @@ feature("sessionModel", {
       failed: 'Could not save the default model: {message}',
     }
     const zh = {
-      current: '默认',
+      current: '默认模型',
       set: '设为默认',
       currentLabel: '新会话默认用 {current}',
       setLabel: '新会话改用 {model}',
