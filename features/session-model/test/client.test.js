@@ -13,8 +13,7 @@ const React = {
     return [initial, (next) => { hooks.state.push(next) }]
   },
 }
-const Check = () => null
-const imports = { react: React, '@deepseek-ai/dsh-client-ui-primitives': { IconCheckOutlineRegular: Check } }
+const imports = { react: React }
 
 function loadModule() {
   let registered
@@ -126,11 +125,11 @@ test('a chat off the default shows the default and a Set as default button that 
   assert.deepEqual(failures, ['Could not save the default model'])
 })
 
-test('a chat on the default shows only the default with a check, and subagent chats get nothing', () => {
+test('a chat on the default shows only the default, and subagent chats get nothing', () => {
   const chat = { current: opusHigh, groups }
   const element = render({ chat, defaults: { state: ready(opusHigh), mutate: async () => true } })
   assert.equal(element.children.length, 1)
-  assert.equal(element.children[0].children[2].type, Check)
+  assert.deepEqual(element.children[0].children.filter(Boolean).map(part => part.children[0]), ['Default model', 'Claude Opus 5.5 High'])
   assert.equal(render({ chat, locked: true, defaults: { state: ready({ ...opusHigh, reasoningEffort: 'medium' }), mutate: async () => true } }).children[1].props.disabled, true)
   assert.equal(render({ chat, child: true, defaults: { state: ready(opusHigh), mutate: async () => true } }), null)
 })
