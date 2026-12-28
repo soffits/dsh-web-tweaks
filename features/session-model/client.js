@@ -62,7 +62,7 @@ button.dsh-sm-row:disabled { opacity: 0.5; cursor: default; }
       const effort = effectiveEffort(groups, selection)
       const name = model?.name ?? selection.model
       if (effort === undefined) return name
-      return `${name} · ${model?.reasoning?.efforts.find(level => level.id === effort)?.name ?? effort}`
+      return `${name} ${model?.reasoning?.efforts.find(level => level.id === effort)?.name ?? effort}`
     }
 
     function sameSelection(groups, a, b) {
@@ -127,7 +127,7 @@ button.dsh-sm-row:disabled { opacity: 0.5; cursor: default; }
           'data-session-model': 'current',
         },
         h('span', { className: 'dsh-sm-label' }, t('current')),
-        h('span', { className: 'dsh-sm-value' }, row.current),
+        h('span', { className: 'dsh-sm-value', title: row.current }, row.current),
         row.isDefault && h(IconCheckOutlineRegular, { className: 'dsh-sm-check', 'aria-hidden': true })),
         !row.isDefault && h('button', {
           type: 'button',

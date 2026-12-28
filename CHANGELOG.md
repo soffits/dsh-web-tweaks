@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- `sessionModel`: the default reads like the composer's model button ("Claude Opus 5.5 high", no dot), so the usual name fits the menu's fixed width next to **Default model**. A longer one still ends in an ellipsis, and hovering shows it in full.
+
 ## 0.9.2
 
 - `sessionModel`: the default's row in the model menu is labelled **Default model** (默认模型). Plain "Default" sat right under the Effort row, whose value is also often "Default", and read like an effort.
