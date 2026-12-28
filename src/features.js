@@ -26,8 +26,8 @@ export const FEATURES = Object.freeze({
   },
   sessionModel: {
     folder: 'session-model',
-    browser: false,
-    description: 'Keep a model picked in a Web chat in that chat, instead of saving it as the default for every new session.',
+    browser: true,
+    description: 'Keep a model picked in a Web chat in that chat, and set the default for new sessions from the model menu\'s Set as default row.',
   },
 })
 

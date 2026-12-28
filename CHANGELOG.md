@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- `sessionModel`: the model menu has a Set as default row. It makes the chat's model and reasoning effort the default for new sessions and shows the current default; a pick in the menu still changes only its own chat. The default is saved in the profile's `agent-default-model` row through DSH's settings, so it holds after a restart.
+
 ## 0.8.1
 
 - Runs on DSH 0.4 as well as 0.2.2 and 0.3: `engines.dsh` now ends below 0.5.0. DSH 0.4 takes a file as a location on a host instead of a bare path; File download and Live HTML preview ask in the form the running DSH declares. Checked on 0.4.0-rc.1.
