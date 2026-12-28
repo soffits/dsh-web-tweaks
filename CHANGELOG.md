@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- `sessionModel`: the default's row in the model menu is labelled **Default model** (默认模型). Plain "Default" sat right under the Effort row, whose value is also often "Default", and read like an effort.
+
 ## 0.9.1
 
 - `sessionModel`: the current default has its own **Default** row in the model menu, and **Set as default** is a separate row below it that shows only when the chat uses another model or effort. With both on one row, the default's name next to "Set as default" read as the model about to be set.

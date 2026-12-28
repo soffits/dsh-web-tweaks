@@ -8,7 +8,7 @@ Out of the box, every pick in the Web UI's model picker is also saved as the def
 
 With this plugin loaded, the picker changes only the session it is in. The default for new sessions is whatever the profile's `agent-default-model` row says.
 
-The model menu shows the current default in its **Default** row, with a check when the chat uses it. To change it, open the menu in a chat that uses the model and effort you want and choose **Set as default** below that row. The choice is saved in the profile's `agent-default-model` row, so it holds after a restart.
+The model menu shows the current default in its **Default model** row, with a check when the chat uses it. To change it, open the menu in a chat that uses the model and effort you want and choose **Set as default** below that row. The choice is saved in the profile's `agent-default-model` row, so it holds after a restart.
 
 ## How it works
 
