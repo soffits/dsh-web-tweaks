@@ -50,7 +50,7 @@ test('the module registers under its own id', () => {
 test('a chat on the default shows the default row', () => {
   const row = module.rowState({ chat: { current: opusHigh, groups }, defaults: ready({ ...opusHigh }) })
   assert.equal(row.isDefault, true)
-  assert.equal(row.current, 'Claude Opus 5.5 · High')
+  assert.equal(row.current, 'Claude Opus 5.5 High')
 })
 
 test('a chat on another model offers to set it, naming the current default', () => {
@@ -59,8 +59,8 @@ test('a chat on another model offers to set it, naming the current default', () 
     defaults: ready(opusHigh),
   })
   assert.equal(row.isDefault, false)
-  assert.equal(row.current, 'Claude Opus 5.5 · High')
-  assert.equal(row.chosen, 'Claude Opus 5.5 · Medium')
+  assert.equal(row.current, 'Claude Opus 5.5 High')
+  assert.equal(row.chosen, 'Claude Opus 5.5 Medium')
 })
 
 test('an unset effort counts as the model\'s own default effort', () => {
@@ -72,7 +72,7 @@ test('an unset effort counts as the model\'s own default effort', () => {
 })
 
 test('names fall back to ids for models outside the catalog', () => {
-  assert.equal(module.selectionName(groups, { provider: 'gone', model: 'old-model', reasoningEffort: 'low' }), 'old-model · low')
+  assert.equal(module.selectionName(groups, { provider: 'gone', model: 'old-model', reasoningEffort: 'low' }), 'old-model low')
   assert.equal(module.selectionName(groups, { provider: 'claude-code', model: 'claude-haiku-5-5' }), 'Claude Haiku 5.5')
 })
 
@@ -113,7 +113,7 @@ test('a chat off the default shows the default and a Set as default button that 
   const [current, set] = element.children
   assert.equal(current.type, 'div')
   assert.equal(current.props['aria-disabled'], true)
-  assert.deepEqual(current.children.slice(0, 2).map(part => part.children[0]), ['Default model', 'Claude Opus 5.5 · High'])
+  assert.deepEqual(current.children.slice(0, 2).map(part => part.children[0]), ['Default model', 'Claude Opus 5.5 High'])
   assert.equal(current.children.length, 2)
   assert.equal(set.type, 'button')
   assert.equal(set.props.role, 'menuitem')
