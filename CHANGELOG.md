@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- `sessionModel`: the current default has its own **Default** row in the model menu, and **Set as default** is a separate row below it that shows only when the chat uses another model or effort. With both on one row, the default's name next to "Set as default" read as the model about to be set.
+
 ## 0.9.0
 
 - `sessionModel`: the model menu has a Set as default row. It makes the chat's model and reasoning effort the default for new sessions and shows the current default; a pick in the menu still changes only its own chat. The default is saved in the profile's `agent-default-model` row through DSH's settings, so it holds after a restart.

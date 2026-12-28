@@ -14,18 +14,18 @@ window.__ModuleLoader__.load({
     const STYLE_ID = 'dsh-session-model-style'
 
     const en = {
+      current: 'Default',
       set: 'Set as default',
-      isDefault: 'Default model',
-      setTitle: 'New chats start on {current}. Use {model} instead.',
-      isDefaultTitle: 'New chats start on {current}.',
+      currentLabel: 'New chats start on {current}',
+      setLabel: 'Start new chats on {model}',
       refused: 'Could not save the default model',
       failed: 'Could not save the default model: {message}',
     }
     const zh = {
+      current: '默认',
       set: '设为默认',
-      isDefault: '默认模型',
-      setTitle: '新会话现在默认用 {current}，改用 {model}',
-      isDefaultTitle: '新会话默认用 {current}',
+      currentLabel: '新会话默认用 {current}',
+      setLabel: '新会话改用 {model}',
       refused: '默认模型保存失败',
       failed: '默认模型保存失败：{message}',
     }
@@ -34,18 +34,17 @@ window.__ModuleLoader__.load({
 .dsh-sm-row { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: auto; min-width: 100%;
   height: 34px; padding: 0 8px; border: none; border-radius: var(--dsw-radius-md); background: transparent;
   color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; font-weight: 400; line-height: 20px;
-  text-align: left; cursor: pointer; outline: none; -webkit-user-select: none; user-select: none;
+  text-align: left; outline: none; cursor: default; -webkit-user-select: none; user-select: none;
   transition: background-color 0.12s ease-out; }
-.dsh-sm-row:focus-visible { background: var(--dsw-alias-interactive-bg-hover); }
-@media (hover: hover) { .dsh-sm-row:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); } }
-.dsh-sm-row:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-pressed, var(--dsw-alias-interactive-bg-hover)); }
-.dsh-sm-row:disabled { cursor: default; }
-.dsh-sm-row[aria-busy="true"] .dsh-sm-value { opacity: 0.5; }
+button.dsh-sm-row { cursor: pointer; }
+button.dsh-sm-row:focus-visible { background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) { button.dsh-sm-row:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); } }
+button.dsh-sm-row:disabled { opacity: 0.5; cursor: default; }
 .dsh-sm-label { flex: 0 0 auto; white-space: nowrap; }
 .dsh-sm-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  text-align: right; color: var(--dsw-alias-label-tertiary); transition: opacity 0.12s ease-out; }
+  text-align: right; color: var(--dsw-alias-label-tertiary); }
 .dsh-sm-check { flex: 0 0 auto; width: 12px; height: 12px; color: var(--dsw-alias-label-tertiary); }
-@media (prefers-reduced-motion: reduce) { .dsh-sm-row, .dsh-sm-value { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dsh-sm-row { transition: none; } }
 `
 
     const fill = (text, vars) => text.replace(/\{(\w+)\}/gu, (_, key) => vars[key])
@@ -119,23 +118,27 @@ window.__ModuleLoader__.load({
         }).finally(() => { setSaving(false) })
       }
       const h = React.createElement
-      const title = row.isDefault
-        ? fill(t('isDefaultTitle'), { current: row.current })
-        : fill(t('setTitle'), { current: row.current, model: row.chosen })
-      return h('button', {
-        type: 'button',
-        role: 'menuitem',
-        className: 'dsh-sm-row',
-        'data-session-model': row.isDefault ? 'default' : 'set',
-        disabled: row.isDefault || locked || saving,
-        'aria-busy': saving,
-        'aria-label': title,
-        title,
-        onClick: row.isDefault ? undefined : save,
-      },
-      h('span', { className: 'dsh-sm-label' }, t(row.isDefault ? 'isDefault' : 'set')),
-      h('span', { className: 'dsh-sm-value' }, row.current),
-      row.isDefault && h(IconCheckOutlineRegular, { className: 'dsh-sm-check', 'aria-hidden': true }))
+      return h(React.Fragment, null,
+        h('div', {
+          role: 'menuitem',
+          'aria-disabled': true,
+          'aria-label': fill(t('currentLabel'), { current: row.current }),
+          className: 'dsh-sm-row',
+          'data-session-model': 'current',
+        },
+        h('span', { className: 'dsh-sm-label' }, t('current')),
+        h('span', { className: 'dsh-sm-value' }, row.current),
+        row.isDefault && h(IconCheckOutlineRegular, { className: 'dsh-sm-check', 'aria-hidden': true })),
+        !row.isDefault && h('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'dsh-sm-row',
+          'data-session-model': 'set',
+          disabled: locked || saving,
+          'aria-busy': saving,
+          'aria-label': fill(t('setLabel'), { model: row.chosen }),
+          onClick: save,
+        }, h('span', { className: 'dsh-sm-label' }, t('set'))))
     }
 
     function storeView(store) {

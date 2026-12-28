@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const hooks = { state: [] }
+const Fragment = Symbol('Fragment')
 const React = {
+  Fragment,
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.filter(child => child !== false) }),
   useSyncExternalStore: (_subscribe, get) => get(),
   useState: (initial) => {
@@ -102,27 +104,33 @@ function render({ chat, defaults, locked = false, failures = [], child = false }
   })
 }
 
-test('the row button saves the chat\'s selection and reports a refused write', async () => {
+test('a chat off the default shows the default and a Set as default button that saves it', async () => {
   const sent = []
   const failures = []
   const chat = { current: { provider: 'claude-code', model: 'claude-haiku-5-5' }, groups }
   const element = render({ chat, defaults: { state: ready(opusHigh), mutate: async (ops) => { sent.push(ops); return false } }, failures })
-  assert.equal(element.type, 'button')
-  assert.equal(element.props.role, 'menuitem')
-  assert.equal(element.props.disabled, false)
-  assert.equal(element.children[0].children[0], 'Set as default')
-  assert.equal(element.children[1].children[0], 'Claude Opus 5.5 · High')
-  element.props.onClick()
+  assert.equal(element.type, Fragment)
+  const [current, set] = element.children
+  assert.equal(current.type, 'div')
+  assert.equal(current.props['aria-disabled'], true)
+  assert.deepEqual(current.children.slice(0, 2).map(part => part.children[0]), ['Default', 'Claude Opus 5.5 · High'])
+  assert.equal(current.children.length, 2)
+  assert.equal(set.type, 'button')
+  assert.equal(set.props.role, 'menuitem')
+  assert.equal(set.props.disabled, false)
+  assert.equal(set.props['aria-label'], 'Start new chats on Claude Haiku 5.5')
+  assert.equal(set.children[0].children[0], 'Set as default')
+  set.props.onClick()
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.deepEqual(sent, [module.defaultOps(chat.current)])
   assert.deepEqual(failures, ['Could not save the default model'])
 })
 
-test('the default row is a disabled item with a check, and subagent chats get none', () => {
+test('a chat on the default shows only the default with a check, and subagent chats get nothing', () => {
   const chat = { current: opusHigh, groups }
   const element = render({ chat, defaults: { state: ready(opusHigh), mutate: async () => true } })
-  assert.equal(element.props.disabled, true)
-  assert.equal(element.children[0].children[0], 'Default model')
-  assert.equal(element.children[2].type, Check)
+  assert.equal(element.children.length, 1)
+  assert.equal(element.children[0].children[2].type, Check)
+  assert.equal(render({ chat, locked: true, defaults: { state: ready({ ...opusHigh, reasoningEffort: 'medium' }), mutate: async () => true } }).children[1].props.disabled, true)
   assert.equal(render({ chat, child: true, defaults: { state: ready(opusHigh), mutate: async () => true } }), null)
 })
