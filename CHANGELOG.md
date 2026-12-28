@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4
+
+- `sessionModel`: the **Default model** row has no check mark. It took the room the name needed, so "Claude Opus 5.5 high" was cut off whenever the chat already used the default. A chat on the default is still easy to tell: it has no **Set as default** row.
+
 ## 0.9.3
 
 - `sessionModel`: the default reads like the composer's model button ("Claude Opus 5.5 high", no dot), so the usual name fits the menu's fixed width next to **Default model**. A longer one still ends in an ellipsis, and hovering shows it in full.

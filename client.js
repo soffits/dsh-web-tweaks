@@ -2000,7 +2000,6 @@ feature("sessionModel", {
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
 
     const React = require('react')
-    const { IconCheckOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
 
     const NS = 'sessionModel'
     const ENTRY = 'agent-default-model'
@@ -2037,7 +2036,6 @@ button.dsh-sm-row:disabled { opacity: 0.5; cursor: default; }
 .dsh-sm-label { flex: 0 0 auto; white-space: nowrap; }
 .dsh-sm-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   text-align: right; color: var(--dsw-alias-label-tertiary); }
-.dsh-sm-check { flex: 0 0 auto; width: 12px; height: 12px; color: var(--dsw-alias-label-tertiary); }
 @media (prefers-reduced-motion: reduce) { .dsh-sm-row { transition: none; } }
 `
 
@@ -2121,8 +2119,7 @@ button.dsh-sm-row:disabled { opacity: 0.5; cursor: default; }
           'data-session-model': 'current',
         },
         h('span', { className: 'dsh-sm-label' }, t('current')),
-        h('span', { className: 'dsh-sm-value', title: row.current }, row.current),
-        row.isDefault && h(IconCheckOutlineRegular, { className: 'dsh-sm-check', 'aria-hidden': true })),
+        h('span', { className: 'dsh-sm-value', title: row.current }, row.current)),
         !row.isDefault && h('button', {
           type: 'button',
           role: 'menuitem',
